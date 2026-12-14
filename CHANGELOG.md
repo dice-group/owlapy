@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+- `RDFLibReasoner`'s `infer_property_values` and `infer_data_property_values` arguments now emit a `DeprecationWarning` and will be removed in owlapy 2.0. They were stored but never read, so passing them never had an effect; `sub_properties=True` matches sub-property assertions in `instances()`. `docs/RDFLibReasoner.md` now lists the actual constructor arguments (#326)
 ### Changed
 - `IRI`, `OWLClass` and `OWLNamedIndividual` compute their hash once, on construction, instead of on every set/dict use. Instance retrieval builds sets of thousands of individuals, so 3,000 random class expressions on Carcinogenesis now take 9.8 s instead of 13.9 s with `RDFLibReasoner`. The hash values are unchanged (#325)
 
