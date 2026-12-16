@@ -28,9 +28,8 @@ class LRUCache(Generic[_K, _V]):
             cache[key] = value    # evicts the least recently used key if the cache is full
 
     Note:
-        Only ``in`` updates the hit/miss statistics, and only ``[]`` updates the recency order.
-        ``cache[key]`` returns ``None`` for a missing key instead of raising ``KeyError``, and
-        assigning to a key that is already present does not replace its value.
+        Only ``in`` updates the hit/miss statistics; ``[]`` and assignment update the recency order.
+        ``cache[key]`` returns ``None`` for a missing key instead of raising ``KeyError``.
 
     Attributes:
         sentinel: Unique object used to signal cache misses.
@@ -78,29 +77,32 @@ class LRUCache(Generic[_K, _V]):
         with self.lock:
             link = self.cache_get(item)
             if link is not None:
-                # Move the link to the most recently used end of the circular queue (just before root)
-                link_prev, link_next, _key, result = link
-                link_prev[LRUCache.NEXT] = link_next
-                link_next[LRUCache.PREV] = link_prev
-                last = self.root[LRUCache.PREV]
-                last[LRUCache.NEXT] = self.root[LRUCache.PREV] = link
-                link[LRUCache.PREV] = last
-                link[LRUCache.NEXT] = self.root
-                return result
+                self._move_to_front(link)
+                return link[LRUCache.RESULT]
+
+    def _move_to_front(self, link: list):
+        """Move the link to the most recently used end of the circular queue. The caller must hold the lock."""
+        link_prev, link_next, _key, _result = link
+        link_prev[LRUCache.NEXT] = link_next
+        link_next[LRUCache.PREV] = link_prev
+        last = self.root[LRUCache.PREV]
+        last[LRUCache.NEXT] = self.root[LRUCache.PREV] = link
+        link[LRUCache.PREV] = last
+        link[LRUCache.NEXT] = self.root
 
     def __setitem__(self, key: _K, value: _V):
         """Cache ``value`` under ``key`` as the most recently used entry.
 
-        If the cache is full, the least recently used entry is evicted. If ``key`` is already
-        cached, nothing happens (the stored value is kept).
+        If ``key`` is already cached, its value is replaced and it becomes the most recently used
+        entry (nothing is evicted). Otherwise, if the cache is full, the least recently used entry
+        is evicted.
         """
         with self.lock:
-            if key in self.cache:
-                # Getting here means that this same key was added to the
-                # cache while the lock was released.  Since the link
-                # update is already done, we need only return the
-                # computed result and update the count of misses.
-                pass
+            link = self.cache_get(key)
+            if link is not None:
+                # Existing key: replace the value and mark it as most recently used.
+                link[LRUCache.RESULT] = value
+                self._move_to_front(link)
             elif self.full:
                 # Use the old root to store the new key and result.
                 oldroot = self.root

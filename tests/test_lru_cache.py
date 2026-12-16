@@ -2,6 +2,7 @@
 import functools
 import random
 import threading
+import unittest
 
 import pytest
 
@@ -184,25 +185,6 @@ def test_contains_does_not_refresh_recency():
     assert c.cache_get("b") is not None
 
 
-def test_setitem_existing_key_keeps_old_value():
-    # Documented, not endorsed: overwriting an existing key is a no-op.
-    c = LRUCache(maxsize=2)
-    c["a"] = 1
-    c["a"] = 99
-    assert c["a"] == 1
-    assert c.cache_info().currsize == 1
-
-
-def test_setitem_existing_key_does_not_refresh_recency():
-    # Documented, not endorsed: re-setting an existing key leaves its position unchanged.
-    c = LRUCache(maxsize=2)
-    c["a"] = 1
-    c["b"] = 2
-    c["a"] = 1
-    assert order(c) == ["a", "b"]
-    c["c"] = 3
-    assert c.cache_get("a") is None
-
 
 # --- 12 regression: call count ---------------------------------------------
 
@@ -325,3 +307,149 @@ def test_docstrings_present(obj):
 
 def test_class_docstring_replaced():
     assert "Constants shares by all lru cache instances" not in LRUCache.__doc__
+
+
+# --- overwriting an existing key (fix: the value is replaced, the key becomes most recent) ---
+
+def _full_cache(maxsize=3):
+    c = LRUCache(maxsize=maxsize)
+    for i in range(maxsize):
+        c[f"k{i}"] = i
+    return c
+
+
+class TestLRUCacheReassign(unittest.TestCase):
+
+    def test_reassign_replaces_value(self):
+        c = LRUCache()
+        c['a'] = 1
+        c['a'] = 99
+        self.assertEqual(c['a'], 99)
+
+    def test_reassign_returns_new_not_old_value(self):
+        c = LRUCache(maxsize=3)
+        c['a'] = 'old'
+        c['a'] = 'new'
+        self.assertEqual(c['a'], 'new')
+        self.assertNotEqual(c['a'], 'old')
+
+    def test_reassign_keeps_size_unbounded(self):
+        c = LRUCache()
+        c['a'] = 1
+        c['b'] = 2
+        c['a'] = 3
+        self.assertEqual(c.cache_info().currsize, 2)
+        self.assertEqual(c['b'], 2)
+
+    def test_reassign_on_full_cache_keeps_size_and_evicts_nothing(self):
+        c = _full_cache(3)
+        c['k1'] = 'new'
+        self.assertEqual(c.cache_info().currsize, 3)
+        self.assertEqual(c['k0'], 0)
+        self.assertEqual(c['k1'], 'new')
+        self.assertEqual(c['k2'], 2)
+
+    def test_reassign_makes_key_most_recently_used(self):
+        c = _full_cache(3)  # LRU order: k0, k1, k2
+        c['k0'] = 'new'  # k0 becomes MRU; k1 is now LRU
+        c['x'] = 'x'  # must evict k1
+        self.assertIsNone(c['k1'])
+        self.assertEqual(c['k0'], 'new')
+        self.assertEqual(c['k2'], 2)
+        self.assertEqual(c['x'], 'x')
+        self.assertEqual(c.cache_info().currsize, 3)
+
+    def test_reassign_does_not_change_hits_and_misses(self):
+        c = _full_cache(3)
+        _ = 'k0' in c
+        _ = 'nope' in c
+        before = c.cache_info()
+        c['k1'] = 'new'
+        after = c.cache_info()
+        self.assertEqual((after.hits, after.misses), (before.hits, before.misses))
+        self.assertEqual((after.hits, after.misses), (1, 1))
+
+    def test_getitem_does_not_touch_hits_and_misses(self):
+        c = LRUCache(maxsize=3)
+        c['a'] = 1
+        _ = c['a']
+        _ = c['missing']
+        info = c.cache_info()
+        self.assertEqual((info.hits, info.misses), (0, 0))
+
+
+class TestLRUCacheGetItem(unittest.TestCase):
+
+    def test_getitem_miss_returns_none_without_raising(self):
+        c = LRUCache(maxsize=2)
+        self.assertIsNone(c['missing'])
+        c['a'] = 1
+        self.assertIsNone(c['missing'])
+
+    def test_getitem_marks_key_most_recently_used(self):
+        c = _full_cache(3)  # LRU order: k0, k1, k2
+        self.assertEqual(c['k0'], 0)  # k1 becomes LRU
+        c['x'] = 'x'
+        self.assertIsNone(c['k1'])
+        self.assertEqual(c['k0'], 0)
+        self.assertEqual(c['k2'], 2)
+
+    def test_getitem_recency_before_full(self):
+        c = LRUCache(maxsize=3)
+        c['a'] = 1
+        c['b'] = 2
+        _ = c['a']  # b is LRU
+        c['c'] = 3  # now full
+        c['d'] = 4  # evicts b
+        self.assertIsNone(c['b'])
+        self.assertEqual(c['a'], 1)
+        self.assertEqual(c['c'], 3)
+        self.assertEqual(c['d'], 4)
+
+    def test_repeated_getitem_and_reassign_eviction_order(self):
+        c = _full_cache(3)  # k0, k1, k2
+        _ = c['k0']  # k1, k2, k0
+        c['k2'] = 'n'  # k1, k0, k2
+        c['x'] = 1  # evicts k1 -> k0, k2, x
+        c['y'] = 2  # evicts k0 -> k2, x, y
+        self.assertIsNone(c['k1'])
+        self.assertIsNone(c['k0'])
+        self.assertEqual(c['k2'], 'n')
+        self.assertEqual(c['x'], 1)
+        self.assertEqual(c['y'], 2)
+
+
+class TestLRUCacheConcurrency(unittest.TestCase):
+
+    def test_concurrent_reassign_and_get_stay_consistent(self):
+        c = LRUCache(maxsize=5)
+        keys = [f"k{i}" for i in range(5)]
+        for k in keys:
+            c[k] = -1
+        errors = []
+
+        def worker(tid):
+            try:
+                for n in range(2000):
+                    k = keys[n % 5]
+                    c[k] = (tid, n)
+                    v = c[k]
+                    if v is not None and not isinstance(v, (tuple, int)):
+                        errors.append(v)
+            except Exception as e:  # pragma: no cover
+                errors.append(e)
+
+        threads = [threading.Thread(target=worker, args=(t,)) for t in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(c.cache_info().currsize, 5)
+        for k in keys:
+            self.assertIsInstance(c[k], tuple)  # every key was reassigned to a tuple
+
+
+if __name__ == '__main__':
+    unittest.main()
