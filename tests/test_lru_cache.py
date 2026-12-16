@@ -1,0 +1,327 @@
+"""Tests for owlapy.utils.cache.LRUCache."""
+import functools
+import random
+import threading
+
+import pytest
+
+from owlapy.utils import cache as cache_module
+from owlapy.utils.cache import LRUCache
+
+
+def order(c):
+    """Keys of the linked list, walking from root.NEXT until the root is reached."""
+    keys = []
+    node = c.root[LRUCache.NEXT]
+    while node is not c.root:
+        keys.append(node[LRUCache.KEY])
+        node = node[LRUCache.NEXT]
+    return keys
+
+
+def list_length(c):
+    return len(order(c))
+
+
+# --- 1 ---------------------------------------------------------------------
+
+def test_empty_cache_info_and_not_full():
+    c = LRUCache(maxsize=3)
+    info = c.cache_info()
+    assert (info.hits, info.misses, info.maxsize, info.currsize) == (0, 0, 3, 0)
+    assert info == cache_module.CacheInfo(hits=0, misses=0, maxsize=3, currsize=0)
+    assert c.full is False
+
+
+# --- 2 ---------------------------------------------------------------------
+
+def test_setitem_getitem_roundtrip():
+    c = LRUCache(maxsize=3)
+    c["k"] = "v"
+    assert c["k"] == "v"
+
+
+# --- 3 ---------------------------------------------------------------------
+
+def test_contains_counts_hit_and_miss():
+    c = LRUCache(maxsize=3)
+    c["a"] = 1
+    assert ("a" in c) is True
+    assert ("zzz" in c) is False
+    info = c.cache_info()
+    assert info.hits == 1
+    assert info.misses == 1
+
+
+# --- 4 ---------------------------------------------------------------------
+
+def test_eviction_of_oldest():
+    c = LRUCache(maxsize=2)
+    for k in "abc":
+        c[k] = k.upper()
+    assert c.cache_info().currsize == 2
+    assert c.cache_get("a") is None
+    assert c["b"] == "B"
+    assert c["c"] == "C"
+
+
+# --- 5 ---------------------------------------------------------------------
+
+def test_getitem_refreshes_recency():
+    c = LRUCache(maxsize=2)
+    c["a"] = 1
+    c["b"] = 2
+    assert c["a"] == 1
+    c["c"] = 3
+    assert c.cache_get("b") is None
+    assert c["a"] == 1
+    assert c["c"] == 3
+
+
+# --- 6 ---------------------------------------------------------------------
+
+def test_linked_list_order_and_move_to_end():
+    c = LRUCache(maxsize=3)
+    for k in "abc":
+        c[k] = k
+    assert order(c) == ["a", "b", "c"]
+    c["a"]
+    assert order(c) == ["b", "c", "a"]
+
+
+# --- 7 ---------------------------------------------------------------------
+
+def test_overflow_keeps_last_three():
+    c = LRUCache(maxsize=3)
+    for i in range(10):
+        c[i] = i
+    assert c.cache_info().currsize == 3
+    assert c.full is True
+    assert order(c) == [7, 8, 9]
+
+
+# --- 8 ---------------------------------------------------------------------
+
+def test_unbounded_never_evicts():
+    c = LRUCache(maxsize=None)
+    for i in range(1000):
+        c[i] = i
+    assert c.cache_info().currsize == 1000
+    assert c.full is False
+    assert c[0] == 0
+
+
+# --- 9 ---------------------------------------------------------------------
+
+def test_cache_clear_resets_everything():
+    c = LRUCache(maxsize=2)
+    c["a"] = 1
+    c["b"] = 2
+    assert "a" in c
+    assert "x" not in c
+    c.cache_clear()
+    info = c.cache_info()
+    assert (info.hits, info.misses, info.currsize) == (0, 0, 0)
+    assert c.full is False
+    assert c.cache_get("a") is None
+    assert c.cache_get("b") is None
+
+
+def test_cache_usable_and_evicts_after_clear():
+    c = LRUCache(maxsize=2)
+    for k in "abc":
+        c[k] = k
+    c.cache_clear()
+    for k in "xyz":
+        c[k] = k
+    assert c.cache_info().currsize == 2
+    assert c.cache_get("x") is None
+    assert order(c) == ["y", "z"]
+    assert c["y"] == "y"
+
+
+# --- 10 --------------------------------------------------------------------
+
+def test_cache_info_is_module_level_namedtuple():
+    info = LRUCache(maxsize=4).cache_info()
+    assert isinstance(info, cache_module.CacheInfo)
+    assert info == (0, 0, 4, 0)
+    assert cache_module.CacheInfo._fields == ("hits", "misses", "maxsize", "currsize")
+
+
+def test_cache_info_type_is_same_across_calls_and_instances():
+    a = LRUCache(maxsize=1).cache_info()
+    b = LRUCache(maxsize=2).cache_info()
+    assert type(a) is type(b) is cache_module.CacheInfo
+
+
+# --- 11 characterisation (documented, not endorsed) ------------------------
+
+def test_getitem_miss_returns_none():
+    # Documented, not endorsed: a missing key returns None instead of raising KeyError.
+    c = LRUCache(maxsize=2)
+    assert c["missing"] is None
+
+
+def test_getitem_does_not_change_counters():
+    # Documented, not endorsed: __getitem__ never touches hits/misses.
+    c = LRUCache(maxsize=2)
+    c["a"] = 1
+    c["a"]
+    c["nope"]
+    info = c.cache_info()
+    assert (info.hits, info.misses) == (0, 0)
+
+
+def test_contains_does_not_refresh_recency():
+    # Documented, not endorsed: `in` does not move the key to most-recent.
+    c = LRUCache(maxsize=2)
+    c["a"] = 1
+    c["b"] = 2
+    assert "a" in c
+    c["c"] = 3
+    assert c.cache_get("a") is None
+    assert c.cache_get("b") is not None
+
+
+def test_setitem_existing_key_keeps_old_value():
+    # Documented, not endorsed: overwriting an existing key is a no-op.
+    c = LRUCache(maxsize=2)
+    c["a"] = 1
+    c["a"] = 99
+    assert c["a"] == 1
+    assert c.cache_info().currsize == 1
+
+
+def test_setitem_existing_key_does_not_refresh_recency():
+    # Documented, not endorsed: re-setting an existing key leaves its position unchanged.
+    c = LRUCache(maxsize=2)
+    c["a"] = 1
+    c["b"] = 2
+    c["a"] = 1
+    assert order(c) == ["a", "b"]
+    c["c"] = 3
+    assert c.cache_get("a") is None
+
+
+# --- 12 regression: call count ---------------------------------------------
+
+def _wrap(f, c):
+    def wrapped(k):
+        if k in c:
+            return c[k]
+        v = f(k)
+        c[k] = v
+        return v
+    return wrapped
+
+
+def test_cached_function_called_once_per_distinct_key():
+    calls = []
+
+    def f(k):
+        calls.append(k)
+        return k * 2
+
+    g = _wrap(f, LRUCache(maxsize=None))
+    for _ in range(50):
+        for k in range(10):
+            assert g(k) == k * 2
+    assert len(calls) == 10
+    assert sorted(calls) == list(range(10))
+
+
+def test_uncached_baseline_calls_every_time():
+    calls = []
+
+    def f(k):
+        calls.append(k)
+        return k * 2
+
+    for _ in range(50):
+        for k in range(10):
+            f(k)
+    assert len(calls) == 500
+
+
+# --- 13 regression: functools parity ---------------------------------------
+
+@pytest.mark.parametrize("maxsize", [1, 2, 5, 16, None])
+def test_parity_with_functools_lru_cache(maxsize):
+    rng = random.Random(12345)
+    seq = [rng.randrange(40) for _ in range(2000)]
+
+    ours_calls = []
+    theirs_calls = []
+
+    def f_ours(k):
+        ours_calls.append(k)
+        return k + 1
+
+    @functools.lru_cache(maxsize=maxsize)
+    def f_theirs(k):
+        theirs_calls.append(k)
+        return k + 1
+
+    c = LRUCache(maxsize=maxsize)
+    g = _wrap(f_ours, c)
+    for k in seq:
+        assert g(k) == f_theirs(k)
+
+    assert ours_calls == theirs_calls
+    assert tuple(c.cache_info()) == tuple(f_theirs.cache_info())
+
+
+# --- 14 thread safety ------------------------------------------------------
+
+def test_thread_safety_smoke():
+    c = LRUCache(maxsize=8)
+    errors = []
+
+    def work(seed):
+        rng = random.Random(seed)
+        try:
+            for _ in range(500):
+                k = rng.randrange(20)
+                op = rng.randrange(3)
+                if op == 0:
+                    _ = k in c
+                elif op == 1:
+                    c[k]
+                else:
+                    c[k] = k
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+
+    threads = [threading.Thread(target=work, args=(s,)) for s in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert errors == []
+    size = c.cache_info().currsize
+    assert size <= 8
+    assert list_length(c) == size
+
+
+# --- 16 public attributes --------------------------------------------------
+
+def test_public_attributes_preserved():
+    c = LRUCache(maxsize=2)
+    for name in ["cache", "hits", "misses", "full", "cache_get", "cache_len",
+                 "lock", "root", "maxsize", "sentinel", "PREV", "NEXT", "KEY", "RESULT"]:
+        assert hasattr(c, name), name
+    assert (LRUCache.PREV, LRUCache.NEXT, LRUCache.KEY, LRUCache.RESULT) == (0, 1, 2, 3)
+
+
+# --- 15 readability --------------------------------------------------------
+
+@pytest.mark.parametrize("obj", [LRUCache, LRUCache.__contains__, LRUCache.__getitem__,
+                                 LRUCache.__setitem__, LRUCache.cache_info])
+def test_docstrings_present(obj):
+    assert obj.__doc__ and obj.__doc__.strip()
+
+
+def test_class_docstring_replaced():
+    assert "Constants shares by all lru cache instances" not in LRUCache.__doc__
