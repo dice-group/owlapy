@@ -97,12 +97,25 @@ from owlapy.owl_literal import (
 from owlapy.owl_ontology import OWLOntologyID
 from owlapy.owl_property import OWLDataProperty, OWLObjectInverseOf, OWLObjectProperty
 from owlapy.static_funcs import startJVM
+from owlapy.swrl import (
+    BuiltInAtom,
+    ClassAtom,
+    DataPropertyAtom,
+    DataRangeAtom,
+    DifferentFromAtom,
+    DVariable,
+    IVariable,
+    ObjectPropertyAtom,
+    Rule,
+    SameAsAtom,
+)
 from owlapy.vocab import OWLFacet
 
 if not jpype.isJVMStarted():
     startJVM()
 from java.util import ArrayList, Collections, HashSet, LinkedHashSet, List, Optional, Set
 from java.util.stream import Stream
+from org.semanticweb.owlapi.apibinding import OWLManager
 from org.semanticweb.owlapi.model import IRI as owlapi_IRI
 from org.semanticweb.owlapi.model import NodeID as owlapi_NodeID
 from org.semanticweb.owlapi.model import OWLOntologyID as owlapi_OWLOntologyID
@@ -187,6 +200,17 @@ from uk.ac.manchester.cs.owl.owlapi import (
     OWLSubPropertyChainAxiomImpl,
     OWLSymmetricObjectPropertyAxiomImpl,
     OWLTransitiveObjectPropertyAxiomImpl,
+    SWRLBuiltInAtomImpl,
+    SWRLClassAtomImpl,
+    SWRLDataPropertyAtomImpl,
+    SWRLDataRangeAtomImpl,
+    SWRLDifferentIndividualsAtomImpl,
+    SWRLIndividualArgumentImpl,
+    SWRLLiteralArgumentImpl,
+    SWRLObjectPropertyAtomImpl,
+    SWRLRuleImpl,
+    SWRLSameIndividualAtomImpl,
+    SWRLVariableImpl,
 )
 
 
@@ -240,6 +264,138 @@ class OWLAPIMapper:
             return self.map_(list(e))
 
         raise NotImplementedError(f"Not implemented type: {e}")
+
+    @staticmethod
+    def _swrl_data_factory():
+        return OWLManager.getOWLDataFactory()
+
+    def _map_swrl_individual_argument(self, argument):
+        if isinstance(argument, IVariable):
+            return self.map_(argument)
+        return self._swrl_data_factory().getSWRLIndividualArgument(self.map_(argument))
+
+    def _map_swrl_data_argument(self, argument):
+        if isinstance(argument, DVariable):
+            return self.map_(argument)
+        return self._swrl_data_factory().getSWRLLiteralArgument(self.map_(argument))
+
+    @map_.register(IVariable)
+    @map_.register(DVariable)
+    def _(self, e):
+        return self._swrl_data_factory().getSWRLVariable(self.map_(e.iri))
+
+    @map_.register
+    def _(self, e: Rule):
+        factory = self._swrl_data_factory()
+        return factory.getSWRLRule(self.map_(e.body), self.map_(e.head), self.map_(e.annotations() or []))
+
+    @map_.register
+    def _(self, e: ClassAtom):
+        return self._swrl_data_factory().getSWRLClassAtom(
+            self.map_(e.cls), self._map_swrl_individual_argument(e.argument1))
+
+    @map_.register
+    def _(self, e: ObjectPropertyAtom):
+        return self._swrl_data_factory().getSWRLObjectPropertyAtom(
+            self.map_(e.prop), self._map_swrl_individual_argument(e.argument1),
+            self._map_swrl_individual_argument(e.argument2))
+
+    @map_.register
+    def _(self, e: DataPropertyAtom):
+        return self._swrl_data_factory().getSWRLDataPropertyAtom(
+            self.map_(e.prop), self._map_swrl_individual_argument(e.argument1),
+            self._map_swrl_data_argument(e.argument2))
+
+    @map_.register
+    def _(self, e: DataRangeAtom):
+        return self._swrl_data_factory().getSWRLDataRangeAtom(
+            self.map_(e.datatype), self._map_swrl_data_argument(e.argument1))
+
+    @map_.register
+    def _(self, e: BuiltInAtom):
+        arguments = ArrayList()
+        for argument in e.arguments:
+            arguments.add(self._map_swrl_data_argument(argument))
+        return self._swrl_data_factory().getSWRLBuiltInAtom(
+            self.map_(e.predicate), arguments)
+
+    @map_.register
+    def _(self, e: SameAsAtom):
+        return self._swrl_data_factory().getSWRLSameIndividualAtom(
+            self._map_swrl_individual_argument(e.argument1), self._map_swrl_individual_argument(e.argument2))
+
+    @map_.register
+    def _(self, e: DifferentFromAtom):
+        return self._swrl_data_factory().getSWRLDifferentIndividualsAtom(
+            self._map_swrl_individual_argument(e.argument1), self._map_swrl_individual_argument(e.argument2))
+
+    def _map_swrl_individual_argument_back(self, argument):
+        if isinstance(argument, SWRLVariableImpl):
+            return IVariable(self.map_(argument.getIRI()))
+        if isinstance(argument, SWRLIndividualArgumentImpl):
+            return self.map_(argument.getIndividual())
+        raise TypeError(f"Unsupported OWLAPI SWRL individual argument: {argument}")
+
+    def _map_swrl_data_argument_back(self, argument):
+        if isinstance(argument, SWRLVariableImpl):
+            return DVariable(self.map_(argument.getIRI()))
+        if isinstance(argument, SWRLLiteralArgumentImpl):
+            return self.map_(argument.getLiteral())
+        raise TypeError(f"Unsupported OWLAPI SWRL data argument: {argument}")
+
+    @map_.register(SWRLVariableImpl)
+    def _(self, e):
+        # A standalone OWLAPI variable carries no individual/data distinction;
+        # atom-specific converters above choose the appropriate owlapy subtype.
+        return IVariable(self.map_(e.getIRI()))
+
+    @map_.register(SWRLIndividualArgumentImpl)
+    def _(self, e):
+        return self.map_(e.getIndividual())
+
+    @map_.register(SWRLLiteralArgumentImpl)
+    def _(self, e):
+        return self.map_(e.getLiteral())
+
+    @map_.register(SWRLRuleImpl)
+    def _(self, e):
+        return Rule([self.map_(atom) for atom in e.bodyList()],
+                    [self.map_(atom) for atom in e.headList()], self.map_(e.annotationsAsList()))
+
+    @map_.register(SWRLClassAtomImpl)
+    def _(self, e):
+        return ClassAtom(self.map_(e.getPredicate()), self._map_swrl_individual_argument_back(e.getArgument()))
+
+    @map_.register(SWRLObjectPropertyAtomImpl)
+    def _(self, e):
+        return ObjectPropertyAtom(self.map_(e.getPredicate()),
+                                  self._map_swrl_individual_argument_back(e.getFirstArgument()),
+                                  self._map_swrl_individual_argument_back(e.getSecondArgument()))
+
+    @map_.register(SWRLDataPropertyAtomImpl)
+    def _(self, e):
+        return DataPropertyAtom(self.map_(e.getPredicate()),
+                                self._map_swrl_individual_argument_back(e.getFirstArgument()),
+                                self._map_swrl_data_argument_back(e.getSecondArgument()))
+
+    @map_.register(SWRLDataRangeAtomImpl)
+    def _(self, e):
+        return DataRangeAtom(self.map_(e.getPredicate()), self._map_swrl_data_argument_back(e.getArgument()))
+
+    @map_.register(SWRLBuiltInAtomImpl)
+    def _(self, e):
+        return BuiltInAtom(self.map_(e.getPredicate()),
+                           [self._map_swrl_data_argument_back(arg) for arg in e.getArguments()])
+
+    @map_.register(SWRLSameIndividualAtomImpl)
+    def _(self, e):
+        return SameAsAtom(self._map_swrl_individual_argument_back(e.getFirstArgument()),
+                          self._map_swrl_individual_argument_back(e.getSecondArgument()))
+
+    @map_.register(SWRLDifferentIndividualsAtomImpl)
+    def _(self, e):
+        return DifferentFromAtom(self._map_swrl_individual_argument_back(e.getFirstArgument()),
+                                 self._map_swrl_individual_argument_back(e.getSecondArgument()))
 
     @map_.register
     def _(self, e: IRI):

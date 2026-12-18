@@ -7,7 +7,21 @@ from owlapy.iri import IRI
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_literal import IntegerOWLDatatype, OWLLiteral
 from owlapy.owl_property import OWLDataProperty, OWLObjectProperty
-from owlapy.swrl import SWRL, SWRLB, Atom, BuiltInAtom, ClassAtom, DataPropertyAtom, DataRangeAtom, DifferentFromAtom, DVariable, IVariable, ObjectPropertyAtom, Rule, SameAsAtom
+from owlapy.swrl import (
+    SWRL,
+    SWRLB,
+    Atom,
+    BuiltInAtom,
+    ClassAtom,
+    DataPropertyAtom,
+    DataRangeAtom,
+    DifferentFromAtom,
+    DVariable,
+    IVariable,
+    ObjectPropertyAtom,
+    Rule,
+    SameAsAtom,
+)
 
 
 class TestSWRL(unittest.TestCase):
@@ -24,7 +38,7 @@ class TestSWRL(unittest.TestCase):
     def test_rule_creation_and_printing(self):
         male = OWLClass(self.NS + "male")
         has_child = OWLObjectProperty(self.NS + "hasChild")
-        has_age= OWLDataProperty(self.NS + "hasAge")
+        has_age = OWLDataProperty(self.NS + "hasAge")
         father = OWLClass(self.NS + "Father")
         grandfather = OWLClass(self.NS + "Grandfather")
 
@@ -38,20 +52,36 @@ class TestSWRL(unittest.TestCase):
 
         atom1 = ClassAtom(male, self.x)
         atom2 = ObjectPropertyAtom(has_child, self.x, self.y)
-        atom3= ObjectPropertyAtom(has_child, self.y, self.z)
+        atom3 = ObjectPropertyAtom(has_child, self.y, self.z)
         atom4 = DataPropertyAtom(has_age, self.x, self.a)
         atom5 = DataRangeAtom(IntegerOWLDatatype, self.a)
-        atom6 = BuiltInAtom(IRI.create(SWRLB + "greaterThanOrEqual"), [self.x, OWLLiteral(40)])
+        atom6 = BuiltInAtom(
+            IRI.create(SWRLB + "greaterThanOrEqual"), [self.x, OWLLiteral(40)]
+        )
         atom7 = ClassAtom(grandfather, self.x)
 
         rule = Rule([atom1, atom2, atom3, atom4, atom5, atom6], [atom7])
 
-        self.assertEqual(str(rule), "male(?x) ^ hasChild(?x, ?y) ^ hasChild(?y, ?z) ^ hasAge(?x, ?a) ^ integer(?a) ^ greaterThanOrEqual(?x, 40) -> Grandfather(?x)")
+        self.assertEqual(
+            str(rule),
+            "male(?x) ^ hasChild(?x, ?y) ^ hasChild(?y, ?z) ^ hasAge(?x, ?a) ^ integer(?a) ^ greaterThanOrEqual(?x, 40) -> Grandfather(?x)",
+        )
 
     def test_rule_parsing(self):
 
-        rule = Rule.from_string("male(?x) ^ hasChild(?x, ?y) ^ hasChild(?y, ?z) ^ hasAge(?x, ?a) ^ integer(?a) ^ greaterThanOrEqual(?x, 40) -> Grandfather(?x)", namespace=self.NS, dp_predicates=["hasAge"])
-        self.assertEqual(rule.__repr__(), """Rule(['ClassAtom(OWLClass(http://www.benchmark.org/family#male), IVariable(http://www.w3.org/2003/11/swrl#x))', 'ObjectPropertyAtom(OWLObjectProperty(http://www.benchmark.org/family#hasChild), IVariable(http://www.w3.org/2003/11/swrl#x), IVariable(http://www.w3.org/2003/11/swrl#y))', 'ObjectPropertyAtom(OWLObjectProperty(http://www.benchmark.org/family#hasChild), IVariable(http://www.w3.org/2003/11/swrl#y), IVariable(http://www.w3.org/2003/11/swrl#z))', 'DataPropertyAtom(OWLDataProperty(http://www.benchmark.org/family#hasAge), IVariable(http://www.w3.org/2003/11/swrl#x), DVariable(http://www.w3.org/2003/11/swrl#a))', 'DataRangeAtom(OWLDatatype(http://www.w3.org/2001/XMLSchema#integer) DVariable(http://www.w3.org/2003/11/swrl#a))', "BuiltInAtom(IRI.create(http://www.w3.org/2003/11/swrlb#greaterThanOrEqual), OWLLiteral(40, OWLDatatype(IRI('http://www.w3.org/2001/XMLSchema#', 'string')))])"], ['ClassAtom(OWLClass(http://www.benchmark.org/family#Grandfather), IVariable(http://www.w3.org/2003/11/swrl#x))'])""")
+        rule = Rule.from_string(
+            "male(?x) ^ hasChild(?x, ?y) ^ hasChild(?y, ?z) ^ hasAge(?x, ?a) ^ integer(?a) ^ greaterThanOrEqual(?x, 40) -> Grandfather(?x)",
+            namespace=self.NS,
+            dp_predicates=["hasAge"],
+        )
+        self.assertEqual(len(rule.body), 6)
+        self.assertIsInstance(rule.body[0], ClassAtom)
+        self.assertEqual(rule.body[3].argument2, DVariable(SWRL + "a"))
+        self.assertEqual(rule.body[4].argument1, DVariable(SWRL + "a"))
+        self.assertEqual(
+            rule.body[5].arguments, [DVariable(SWRL + "x"), OWLLiteral(40)]
+        )
+        self.assertEqual(rule.head[0].cls, OWLClass(self.NS + "Grandfather"))
 
 
 class TestVariable(unittest.TestCase):
@@ -119,7 +149,9 @@ class TestAtomTypePredicatesAndDunders(unittest.TestCase):
         self.assertEqual(str(atom), "integer(?a)")
         self.assertEqual(hash(atom), hash(DataRangeAtom(IntegerOWLDatatype, self.a)))
         self.assertEqual(atom, DataRangeAtom(IntegerOWLDatatype, self.a))
-        self.assertNotEqual(atom, DataRangeAtom(IntegerOWLDatatype, DVariable(SWRL + "b")))
+        self.assertNotEqual(
+            atom, DataRangeAtom(IntegerOWLDatatype, DVariable(SWRL + "b"))
+        )
 
     def test_object_property_atom_predicates_hash_eq(self):
         has_child = OWLObjectProperty(self.NS + "hasChild")
@@ -129,7 +161,9 @@ class TestAtomTypePredicatesAndDunders(unittest.TestCase):
         self.assertFalse(atom.is_same_as())
         self.assertFalse(atom.is_different_from())
         self.assertFalse(atom.is_builtin())
-        self.assertEqual(hash(atom), hash(ObjectPropertyAtom(has_child, self.x, self.y)))
+        self.assertEqual(
+            hash(atom), hash(ObjectPropertyAtom(has_child, self.x, self.y))
+        )
         self.assertEqual(atom, ObjectPropertyAtom(has_child, self.x, self.y))
         self.assertNotEqual(atom, ObjectPropertyAtom(has_child, self.y, self.x))
         self.assertNotEqual(atom, "not an atom")
@@ -141,7 +175,9 @@ class TestAtomTypePredicatesAndDunders(unittest.TestCase):
         self.assertTrue(atom.is_property_assertion())
         self.assertEqual(hash(atom), hash(DataPropertyAtom(has_age, self.x, self.a)))
         self.assertEqual(atom, DataPropertyAtom(has_age, self.x, self.a))
-        self.assertNotEqual(atom, DataPropertyAtom(has_age, self.x, DVariable(SWRL + "b")))
+        self.assertNotEqual(
+            atom, DataPropertyAtom(has_age, self.x, DVariable(SWRL + "b"))
+        )
 
     def test_same_as_atom_full(self):
         atom = SameAsAtom(self.x, self.y)
@@ -151,7 +187,10 @@ class TestAtomTypePredicatesAndDunders(unittest.TestCase):
         self.assertFalse(atom.is_different_from())
         self.assertFalse(atom.is_builtin())
         self.assertEqual(str(atom), "sameAs(?x, ?y)")
-        self.assertEqual(repr(atom), f"SameAs(IVariable({self.x.iri.str}), IVariable({self.y.iri.str}))")
+        self.assertEqual(
+            repr(atom),
+            f"SameAs(IVariable({self.x.iri.str}), IVariable({self.y.iri.str}))",
+        )
         self.assertEqual(hash(atom), hash(SameAsAtom(self.x, self.y)))
         self.assertEqual(atom, SameAsAtom(self.x, self.y))
         self.assertNotEqual(atom, SameAsAtom(self.y, self.x))
@@ -165,7 +204,10 @@ class TestAtomTypePredicatesAndDunders(unittest.TestCase):
         self.assertTrue(atom.is_different_from())
         self.assertFalse(atom.is_builtin())
         self.assertEqual(str(atom), "differentFrom(?x, ?y)")
-        self.assertEqual(repr(atom), f"DifferentFrom(IVariable({self.x.iri.str}), IVariable({self.y.iri.str}))")
+        self.assertEqual(
+            repr(atom),
+            f"DifferentFrom(IVariable({self.x.iri.str}), IVariable({self.y.iri.str}))",
+        )
         self.assertEqual(hash(atom), hash(DifferentFromAtom(self.x, self.y)))
         self.assertEqual(atom, DifferentFromAtom(self.x, self.y))
         self.assertNotEqual(atom, DifferentFromAtom(self.y, self.x))
@@ -178,9 +220,19 @@ class TestAtomTypePredicatesAndDunders(unittest.TestCase):
         self.assertFalse(atom.is_different_from())
         self.assertTrue(atom.is_builtin())
         self.assertEqual(str(atom), "greaterThan(?x, 40)")
-        self.assertEqual(hash(atom), hash(BuiltInAtom(IRI.create(SWRLB + "greaterThan"), [self.x, OWLLiteral(40)])))
-        self.assertEqual(atom, BuiltInAtom(IRI.create(SWRLB + "greaterThan"), [self.x, OWLLiteral(40)]))
-        self.assertNotEqual(atom, BuiltInAtom(IRI.create(SWRLB + "lessThan"), [self.x, OWLLiteral(40)]))
+        self.assertEqual(
+            hash(atom),
+            hash(
+                BuiltInAtom(IRI.create(SWRLB + "greaterThan"), [self.x, OWLLiteral(40)])
+            ),
+        )
+        self.assertEqual(
+            atom,
+            BuiltInAtom(IRI.create(SWRLB + "greaterThan"), [self.x, OWLLiteral(40)]),
+        )
+        self.assertNotEqual(
+            atom, BuiltInAtom(IRI.create(SWRLB + "lessThan"), [self.x, OWLLiteral(40)])
+        )
 
 
 class TestAtomFromString(unittest.TestCase):
@@ -189,7 +241,7 @@ class TestAtomFromString(unittest.TestCase):
     def test_single_arg_data_range_atom_with_literal(self):
         atom = Atom.from_string("integer(5)", namespace=self.NS)
         self.assertIsInstance(atom, DataRangeAtom)
-        self.assertEqual(atom.argument1, OWLLiteral("5"))
+        self.assertEqual(atom.argument1, OWLLiteral(5))
 
     def test_single_arg_data_range_atom_with_variable(self):
         atom = Atom.from_string("integer(?a)", namespace=self.NS)
@@ -207,14 +259,65 @@ class TestAtomFromString(unittest.TestCase):
         self.assertEqual(atom.argument1, IVariable(SWRL + "x"))
 
     def test_data_property_atom_with_concrete_individual_and_literal(self):
-        # NOTE: unlike the object-property branch, DataPropertyAtom parsing does not
-        # prefix argument1 with `namespace` -- it must already be a full IRI string.
         atom = Atom.from_string(
-            "hasAge(http://example.com/bob, 30)", namespace=self.NS, dp_predicates=["hasAge"]
+            "hasAge(bob, 30)", namespace=self.NS, dp_predicates=["hasAge"]
         )
         self.assertIsInstance(atom, DataPropertyAtom)
-        self.assertEqual(atom.argument1, OWLNamedIndividual("http://example.com/bob"))
-        self.assertEqual(atom.argument2, OWLLiteral("30"))
+        self.assertEqual(atom.argument1, OWLNamedIndividual(self.NS + "bob"))
+        self.assertEqual(atom.argument2, OWLLiteral(30))
+
+    def test_prefixed_names_across_multiple_namespaces(self):
+        prefixes = {
+            "fam:": self.NS,
+            "schema": "https://schema.org/",
+        }
+        rule = Rule.from_string(
+            'fam:People(?p) ^ fam:age(?p, "42") ^ xsd:integer(?age) ^ '
+            "swrlb:greaterThan(?age, 18) -> schema:Person(?p)",
+            prefixes=prefixes,
+            dp_predicates=["fam:age"],
+        )
+
+        self.assertIsInstance(rule.body[0], ClassAtom)
+        self.assertEqual(rule.body[0].cls, OWLClass(self.NS + "People"))
+        self.assertIsInstance(rule.body[1], DataPropertyAtom)
+        self.assertEqual(rule.body[1].prop, OWLDataProperty(self.NS + "age"))
+        self.assertEqual(rule.body[1].argument1, IVariable(SWRL + "p"))
+        self.assertEqual(
+            rule.body[2], DataRangeAtom(IntegerOWLDatatype, DVariable(SWRL + "age"))
+        )
+        self.assertEqual(rule.body[3].predicate, IRI.create(SWRLB + "greaterThan"))
+        self.assertEqual(rule.head[0].cls, OWLClass("https://schema.org/Person"))
+        self.assertEqual(rule.head[0].argument1, IVariable(SWRL + "p"))
+
+    def test_prefix_aware_rule_rendering_round_trips(self):
+        prefixes = {
+            "fam": self.NS,
+            "schema": "https://schema.org/",
+            "custom": "https://example.net/custom/",
+        }
+        rule = Rule.from_string(
+            'fam:Person(?swrl:x) ^ fam:label(?swrl:x, "a, b -> c ^ d") ^ '
+            'swrlb:equal(?swrl:value, "7"^^xsd:integer) -> schema:Person(?swrl:x)',
+            prefixes=prefixes,
+            dp_predicates=["fam:label"],
+        )
+        rendered = rule.to_string(prefixes)
+
+        self.assertIn("fam:Person", rendered)
+        self.assertIn("schema:Person", rendered)
+        self.assertIn('"a, b -> c ^ d"', rendered)
+        self.assertEqual(Rule.from_string(rendered, prefixes=prefixes, dp_predicates=["fam:label"]), rule)
+
+    def test_rule_rendering_uses_full_ir_is_when_no_prefix_matches(self):
+        rule = Rule.from_string(
+            "<https://example.org/a#Person>(?x) -> <https://example.net/b#Person>(?x)"
+        )
+        rendered = rule.to_string()
+        self.assertEqual(
+            Rule.from_string(rendered),
+            rule,
+        )
 
     def test_object_property_atom_with_concrete_individuals(self):
         atom = Atom.from_string("married(bob, alice)", namespace=self.NS)
@@ -248,6 +351,7 @@ class TestAtomFromString(unittest.TestCase):
         atom = Atom.from_string("add(5, 3)", namespace=self.NS)
         self.assertIsInstance(atom, BuiltInAtom)
         self.assertEqual(atom.predicate, IRI.create(SWRLB + "add"))
+        self.assertEqual(atom.arguments, [OWLLiteral(5), OWLLiteral(3)])
 
     def test_invalid_atom_string_raises_value_error(self):
         with pytest.raises(ValueError):
@@ -273,6 +377,10 @@ class TestRuleEqualityAndParsing(unittest.TestCase):
         self.assertEqual(hash(rule_a), hash(rule_b))
         self.assertNotEqual(rule_a, Rule([atom2], [atom1]))
         self.assertNotEqual(rule_a, "not a rule")
+        self.assertTrue(rule_a.is_logical_axiom())
+        self.assertEqual(Rule(atom1, atom2).body, [atom1])
+        self.assertEqual(Rule([atom1, atom2], [atom2]), Rule([atom2, atom1], [atom2]))
+        self.assertEqual(rule_a.signature(), {male, father})
 
     def test_rule_from_string_with_same_as_and_different_from(self):
         rule = Rule.from_string(
@@ -365,4 +473,4 @@ class TestSWRLTypeChecks(unittest.TestCase):
         for arg in atom.arguments:
             self.assertIsInstance(arg, (DVariable, OWLLiteral))
         self.assertEqual(atom.arguments[0], DVariable(SWRL + "x"))
-        self.assertEqual(atom.arguments[1], OWLLiteral("40"))
+        self.assertEqual(atom.arguments[1], OWLLiteral(40))

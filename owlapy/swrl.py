@@ -1,12 +1,16 @@
+import ast
+import json
 import re
 from abc import ABCMeta, abstractmethod
-from typing import List, Union
+from decimal import Decimal
+from typing import Iterable, List, Mapping, Optional, Union
 
 from owlapy.class_expression import OWLClass
 from owlapy.iri import IRI
+from owlapy.owl_axiom import OWLLogicalAxiom
 from owlapy.owl_datatype import OWLDatatype
 from owlapy.owl_individual import OWLNamedIndividual
-from owlapy.owl_literal import OWLLiteral
+from owlapy.owl_literal import BooleanOWLDatatype, DecimalOWLDatatype, DoubleOWLDatatype, FloatOWLDatatype, OWLLiteral, lexical_literal
 from owlapy.owl_property import OWLDataProperty, OWLObjectProperty
 
 BUILTINS = ["add", "subtract", "multiply", "divide", "mod", "pow", "abs", "round", "floor", "ceiling",
@@ -22,6 +26,185 @@ DATATYPES = ["decimal", "integer", "nonNegativeInteger", "nonPositiveInteger", "
 
 SWRL = "http://www.w3.org/2003/11/swrl#"
 SWRLB = "http://www.w3.org/2003/11/swrlb#"
+XSD = "http://www.w3.org/2001/XMLSchema#"
+
+
+def _resolve_iri(name: str, namespace: str, prefixes: Optional[Mapping[str, str]] = None) -> str:
+    """Expand a QName, full IRI, or legacy unprefixed local name."""
+    name = name.strip()
+    if name.startswith("<") and name.endswith(">"):
+        return name[1:-1]
+
+    prefix_map = {"xsd": XSD, "swrlb": SWRLB, "swrl": SWRL}
+    prefix_map.update({key.rstrip(":"): value for key, value in (prefixes or {}).items()})
+    if name.startswith(":"):
+        return prefix_map.get("", namespace) + name[1:]
+
+    if ":" in name:
+        prefix, local_name = name.split(":", 1)
+        if prefix in prefix_map:
+            return prefix_map[prefix] + local_name
+        # A URI with an authority or a non-hierarchical standard scheme is already a full IRI.
+        if "://" in name or prefix.lower() in {"urn", "mailto", "data", "tag"}:
+            return name
+        raise ValueError(f"Unknown SWRL prefix '{prefix}:' in {name!r}; pass it in prefixes.")
+
+    return namespace + name
+
+
+def _iri_remainder(iri: str) -> str:
+    return re.split(r"[/#:]", iri)[-1]
+
+
+def _split_arguments(raw_args: str) -> List[str]:
+    """Split comma-separated arguments without splitting inside quoted values."""
+    args = []
+    start = 0
+    quote = None
+    escaped = False
+    for index, char in enumerate(raw_args):
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote is not None:
+            escaped = True
+        elif quote is not None:
+            if char == quote:
+                quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == ",":
+            args.append(raw_args[start:index].strip())
+            start = index + 1
+    args.append(raw_args[start:].strip())
+    return [arg for arg in args if arg]
+
+
+def _split_top_level(text: str, delimiter: str) -> List[str]:
+    """Split on a delimiter outside quoted strings and angle-bracketed IRIs."""
+    parts = []
+    start = 0
+    quote = None
+    escaped = False
+    in_iri = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote is not None:
+            escaped = True
+        elif quote is not None:
+            if char == quote:
+                quote = None
+        elif in_iri:
+            if char == ">":
+                in_iri = False
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "<":
+            in_iri = True
+        elif delimiter == "^" and text.startswith("^^", index):
+            index += 2
+            continue
+        elif text.startswith(delimiter, index):
+            parts.append(text[start:index].strip())
+            index += len(delimiter)
+            start = index
+            continue
+        index += 1
+    parts.append(text[start:].strip())
+    return parts
+
+
+def _normalize_prefixes(prefixes: Optional[Mapping[str, str]]) -> dict:
+    normalized = {"xsd": XSD, "swrlb": SWRLB, "swrl": SWRL}
+    normalized.update({key.rstrip(":"): value for key, value in (prefixes or {}).items()})
+    return normalized
+
+
+def _render_iri(iri: str, prefixes: Optional[Mapping[str, str]] = None) -> str:
+    """Render an IRI as the longest matching QName, or as an absolute IRI token."""
+    matching = [(prefix, namespace) for prefix, namespace in _normalize_prefixes(prefixes).items()
+                if namespace and iri.startswith(namespace)]
+    for prefix, namespace in sorted(matching, key=lambda item: (-len(item[1]), item[0])):
+        local_name = iri[len(namespace):]
+        if local_name and re.fullmatch(r"[A-Za-z_][\w.-]*", local_name):
+            return f"{prefix}:{local_name}"
+    return f"<{iri}>"
+
+
+def _render_variable(variable: "Variable", prefixes: Optional[Mapping[str, str]] = None) -> str:
+    return "?" + _render_iri(variable.iri.str, prefixes)
+
+
+def _render_argument(argument, prefixes: Optional[Mapping[str, str]] = None) -> str:
+    if isinstance(argument, Variable):
+        return _render_variable(argument, prefixes)
+    if isinstance(argument, OWLNamedIndividual):
+        return _render_iri(argument.iri.str, prefixes)
+    if isinstance(argument, OWLLiteral):
+        lexical = json.dumps(argument.get_literal(), ensure_ascii=False)
+        return f"{lexical}^^{_render_iri(argument.get_datatype().str, prefixes)}"
+    raise TypeError(f"Unsupported SWRL argument: {argument!r}")
+
+
+def _literal_argument(value: str, datatype_iri: Optional[str] = None) -> OWLLiteral:
+    """Parse a simple SWRL literal, retaining explicit datatype IRIs when supplied."""
+    value = value.strip()
+    typed_literal = re.fullmatch(r"(.+)\^\^(.+)", value)
+    if typed_literal:
+        value = typed_literal.group(1).strip()
+        datatype_iri = _resolve_iri(typed_literal.group(2).strip(), "")
+    if value.startswith(("'", '"')):
+        try:
+            parsed = ast.literal_eval(value)
+        except (SyntaxError, ValueError) as error:
+            raise ValueError(f"Invalid quoted SWRL literal: {value}") from error
+        if not isinstance(parsed, str):
+            raise ValueError(f"Quoted SWRL literal must be a string: {value}")
+        value = parsed
+
+    datatype = OWLDatatype(datatype_iri) if datatype_iri is not None else None
+    local_type = _iri_remainder(datatype_iri) if datatype_iri is not None else ""
+    integer_types = {
+        "integer", "int", "long", "short", "byte", "nonNegativeInteger", "nonPositiveInteger",
+        "positiveInteger", "negativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
+    }
+
+    if datatype_iri is not None and local_type == "string":
+        return OWLLiteral(value, type_=datatype)
+    if datatype_iri is not None and local_type in integer_types:
+        return OWLLiteral(int(value), type_=datatype)
+    if datatype_iri is not None and local_type == "decimal":
+        return OWLLiteral(Decimal(value), type_=datatype or DecimalOWLDatatype)
+    if datatype_iri is not None and local_type in ("float", "double"):
+        literal_type = datatype or (FloatOWLDatatype if local_type == "float" else DoubleOWLDatatype)
+        return OWLLiteral(float(value), type_=literal_type)
+    if datatype_iri is not None and local_type == "boolean":
+        normalized = value.lower()
+        if normalized not in ("true", "false", "1", "0"):
+            raise ValueError(f"Invalid xsd:boolean SWRL literal: {value}")
+        return OWLLiteral(normalized in ("true", "1"), type_=datatype or BooleanOWLDatatype)
+
+    if datatype_iri is not None:
+        if local_type in DATATYPES and local_type not in integer_types:
+            try:
+                if local_type == "decimal":
+                    return OWLLiteral(Decimal(value), type_=datatype)
+                if local_type in ("float", "double"):
+                    return OWLLiteral(float(value), type_=datatype)
+            except (ArithmeticError, ValueError):
+                pass
+        return lexical_literal(value, datatype)
+
+    normalized = value.lower()
+    if normalized in ("true", "false"):
+        return OWLLiteral(normalized == "true")
+    if re.fullmatch(r"[+-]?\d+", value):
+        return OWLLiteral(int(value))
+    if re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+", value):
+        return OWLLiteral(float(value))
+    return OWLLiteral(value)
 
 class Variable(metaclass=ABCMeta):
     """Represents a variable in SWRL syntax"""
@@ -76,86 +259,73 @@ class IVariable(Variable):
 class Atom(metaclass=ABCMeta):
     """Represents an Atom in SWRL syntax"""
 
+    def to_string(self, prefixes: Optional[Mapping[str, str]] = None) -> str:
+        """Render this atom with QNames where *prefixes* match, otherwise full IRIs."""
+        return _render_atom(self, prefixes)
+
     def __eq__(self, other):
         if type(other) is type(self):
             return self.__repr__() == other.__repr__()
         return False
 
     @staticmethod
-    def from_string(atom_str: str, namespace: str, dp_predicates: List[str] = None):
+    def from_string(atom_str: str, namespace: str = "", dp_predicates: List[str] = None,
+                    prefixes: Mapping[str, str] = None):
         """
         Parses a SWRL atom like 'parent(?x, ?y)' or 'person(?x)'.
 
         Returns:
             An Atom object.
         """
-        # Regular expression to extract predicate and variable list from a string atom
-        pattern = r'^\s*([a-zA-Z_][\w\-]*)\s*\(\s*([^\)]*)\s*\)\s*$'
+        # Predicate accepts a QName, a full IRI, or a <full IRI>.
+        pattern = r'^\s*(<[^>]+>|[^\s(]+)\s*\((.*)\)\s*$'
         match = re.match(pattern, atom_str)
 
         if not match:
             raise ValueError(f"Invalid SWRL atom: {atom_str}")
 
         predicate = match.group(1)
-        raw_args = match.group(2)
+        args = _split_arguments(match.group(2))
+        resolved_predicate = _resolve_iri(predicate, namespace, prefixes)
+        local_predicate = _iri_remainder(resolved_predicate)
+        same_as = predicate == "sameAs" or resolved_predicate == "http://www.w3.org/2002/07/owl#sameAs"
+        different_from = predicate == "differentFrom" or resolved_predicate == "http://www.w3.org/2002/07/owl#differentFrom"
 
-        args = [arg.strip() for arg in raw_args.split(',') if arg.strip()]
+        def individual_argument(value: str):
+            if value.startswith("?"):
+                return IVariable(_resolve_iri(value[1:], SWRL, prefixes))
+            return OWLNamedIndividual(_resolve_iri(value, namespace, prefixes))
 
+        def data_argument(value: str):
+            if value.startswith("?"):
+                return DVariable(_resolve_iri(value[1:], SWRL, prefixes))
+            return _literal_argument(value)
+
+        is_datatype = predicate.strip("<>") in DATATYPES or resolved_predicate.startswith(XSD)
+        if len(args) == 1 and is_datatype:
+            datatype_iri = resolved_predicate if ":" in predicate or predicate.startswith("<") else XSD + predicate
+            argument = DVariable(_resolve_iri(args[0][1:], SWRL, prefixes)) if args[0].startswith("?") else _literal_argument(args[0], datatype_iri)
+            return DataRangeAtom(OWLDatatype(datatype_iri), argument)
         if len(args) == 1:
-            if predicate in DATATYPES:
-                if "?" in args[0]:
-                    argument = DVariable(SWRL + args[0][1:])
-                else:
-                    argument = OWLLiteral(args[0])
-                return DataRangeAtom(OWLDatatype("http://www.w3.org/2001/XMLSchema#" + predicate), argument)
-            else:
-                if "?" in args[0]:
-                    argument = IVariable(SWRL + args[0][1:])
-                else:
-                    argument = OWLNamedIndividual(namespace + args[0])
-                return ClassAtom(OWLClass(namespace + predicate), argument)
+            return ClassAtom(OWLClass(resolved_predicate), individual_argument(args[0]))
 
-        elif len(args) == 2 and predicate not in BUILTINS + ["sameAs", "differentFrom"]:
-            if dp_predicates is not None and predicate in dp_predicates:
-                if "?" in args[0]:
-                    args[0] = IVariable(SWRL + args[0][1:])
-                else:
-                    args[0] = OWLNamedIndividual(args[0])
-                if "?" in args[1]:
-                    args[1] = DVariable(SWRL + args[1][1:])
-                else:
-                    args[1] = OWLLiteral(args[1])
-                return DataPropertyAtom(OWLDataProperty(namespace + predicate), args[0], args[1])
-            else:
-                for i in range(0, 2):
-                    if "?" in args[i]:
-                        args[i] = IVariable(SWRL + args[i][1:])
-                    else:
-                        args[i] = OWLNamedIndividual(namespace + args[i])
-                return ObjectPropertyAtom(OWLObjectProperty(namespace + predicate), args[0], args[1])
-        elif len(args) == 2 and predicate == "sameAs":
-            for i in range(0, 2):
-                if "?" in args[i]:
-                    args[i] = IVariable(SWRL + args[i][1:])
-                else:
-                    args[i] = OWLNamedIndividual(namespace + args[i])
-            return SameAsAtom(args[0], args[1])
-        elif len(args) == 2 and predicate == "differentFrom":
-            for i in range(0, 2):
-                if "?" in args[i]:
-                    args[i] = IVariable(namespace + args[i][1:])
-                else:
-                    args[i] = OWLNamedIndividual(namespace + args[i])
-            return DifferentFromAtom(args[0], args[1])
-        elif predicate in BUILTINS:
-            for i in range(0, len(args)):
-                if "?" in args[i]:
-                    args[i] = DVariable(SWRL + args[i][1:])
-                else:
-                    args[i] = OWLLiteral(args[i])
-            return BuiltInAtom(IRI.create(SWRLB + predicate), args)
-        else:
-            raise ValueError(f"Invalid SWRL atom: {atom_str}")
+        if len(args) == 2 and not same_as and not different_from and local_predicate not in BUILTINS:
+            data_predicates = set(dp_predicates or [])
+            data_predicates.update(_resolve_iri(item, namespace, prefixes) for item in (dp_predicates or []))
+            if predicate in data_predicates or resolved_predicate in data_predicates or local_predicate in data_predicates:
+                return DataPropertyAtom(OWLDataProperty(resolved_predicate), individual_argument(args[0]), data_argument(args[1]))
+            return ObjectPropertyAtom(OWLObjectProperty(resolved_predicate),
+                                      individual_argument(args[0]), individual_argument(args[1]))
+
+        if len(args) == 2 and (same_as or different_from):
+            arguments = [individual_argument(arg) for arg in args]
+            return SameAsAtom(*arguments) if same_as else DifferentFromAtom(*arguments)
+
+        if local_predicate in BUILTINS and (predicate in BUILTINS or resolved_predicate.startswith(SWRLB)):
+            builtin_iri = resolved_predicate if ":" in predicate or predicate.startswith("<") else SWRLB + predicate
+            return BuiltInAtom(IRI.create(builtin_iri), [data_argument(arg) for arg in args])
+
+        raise ValueError(f"Invalid SWRL atom: {atom_str}")
 
     @abstractmethod
     def is_class_assertion(self):
@@ -495,26 +665,58 @@ class BuiltInAtom(Atom):
         return False
 
 
-class Rule:
-    """Represents a rule in SWRL syntax"""
-    body_atoms: Union[Atom, List[Atom]]
-    head_atoms: Union[Atom, List[Atom]]
+def _render_atom(atom: Atom, prefixes: Optional[Mapping[str, str]] = None) -> str:
+    if isinstance(atom, ClassAtom):
+        predicate = _render_iri(atom.cls.str, prefixes)
+        arguments = _render_argument(atom.argument1, prefixes)
+    elif isinstance(atom, ObjectPropertyAtom):
+        predicate = _render_iri(atom.prop.str, prefixes)
+        arguments = f"{_render_argument(atom.argument1, prefixes)}, {_render_argument(atom.argument2, prefixes)}"
+    elif isinstance(atom, DataPropertyAtom):
+        predicate = _render_iri(atom.prop.str, prefixes)
+        arguments = f"{_render_argument(atom.argument1, prefixes)}, {_render_argument(atom.argument2, prefixes)}"
+    elif isinstance(atom, DataRangeAtom):
+        predicate = _render_iri(atom.datatype.str, prefixes)
+        arguments = _render_argument(atom.argument1, prefixes)
+    elif isinstance(atom, BuiltInAtom):
+        predicate = _render_iri(atom.predicate.str, prefixes)
+        arguments = ", ".join(_render_argument(arg, prefixes) for arg in atom.arguments)
+    elif isinstance(atom, SameAsAtom):
+        predicate = "sameAs"
+        arguments = f"{_render_argument(atom.argument1, prefixes)}, {_render_argument(atom.argument2, prefixes)}"
+    elif isinstance(atom, DifferentFromAtom):
+        predicate = "differentFrom"
+        arguments = f"{_render_argument(atom.argument1, prefixes)}, {_render_argument(atom.argument2, prefixes)}"
+    else:
+        raise TypeError(f"Unsupported SWRL atom: {atom!r}")
+    return f"{predicate}({arguments})"
 
-    def __init__(self, body_atoms: Union[Atom, List[Atom]], head_atoms: Union[Atom, List[Atom]]):
+
+class Rule(OWLLogicalAxiom):
+    """Represents a rule in SWRL syntax"""
+    body_atoms: List[Atom]
+    head_atoms: List[Atom]
+
+    def __init__(self, body_atoms: Union[Atom, List[Atom]], head_atoms: Union[Atom, List[Atom]],
+                 annotations: Optional[Iterable] = None):
         for name, atoms in (("body_atoms", body_atoms), ("head_atoms", head_atoms)):
             if isinstance(atoms, Atom):
                 continue
-            if isinstance(atoms, list):
+            if isinstance(atoms, (list, tuple)):
                 for i, a in enumerate(atoms):
                     if not isinstance(a, Atom):
                         raise TypeError(f"Expected all elements of '{name}' to be instances of Atom, got {type(a).__name__} instead ({a!r}) at index {i}.")
                 continue
-            raise TypeError(f"Expected '{name}' to be an instance of Atom or a list of Atom, got {type(atoms).__name__} instead ({atoms!r}).")
-        self.body = body_atoms
-        self.head = head_atoms
+            raise TypeError(f"Expected '{name}' to be an instance of Atom or an iterable of Atom, got {type(atoms).__name__} instead ({atoms!r}).")
+        self.body_atoms = [body_atoms] if isinstance(body_atoms, Atom) else list(body_atoms)
+        self.head_atoms = [head_atoms] if isinstance(head_atoms, Atom) else list(head_atoms)
+        self.body = self.body_atoms
+        self.head = self.head_atoms
+        super().__init__(annotations=annotations)
 
     @staticmethod
-    def from_string(rule: str, namespace: str, dp_predicates: List[str] = None):
+    def from_string(rule: str, namespace: str = "", dp_predicates: List[str] = None,
+                    prefixes: Mapping[str, str] = None):
         """
         Parses a SWRL rule given as a string.
         Use '^' for composition of atoms and '->' for consequent implication.
@@ -526,27 +728,37 @@ class Rule:
             dp_predicates: (optional) List of data property predicates that will help in the correct mapping of
                         property type (by default property atoms are considered as object property atoms except when
                         specifying data property predicates in this argument)
+            prefixes: Optional prefix -> namespace mapping, e.g. ``{"fam": "http://example.org/family#"}``.
 
         Returns:
             A SWRL Rule object.
         """
-        body_str = rule.split("->")[0]
-        head_str = rule.split("->")[1]
-        body_atoms_str = body_str.split("^")
-        head_atoms_str = head_str.split("^")
+        parts = _split_top_level(rule, "->")
+        if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+            raise ValueError(f"Invalid SWRL rule: {rule}")
+        body_str, head_str = parts
+        body_atoms_str = _split_top_level(body_str, "^")
+        head_atoms_str = _split_top_level(head_str, "^")
 
-        body_atoms = [Atom.from_string(atom_str, namespace, dp_predicates) for atom_str in body_atoms_str]
-        head_atoms = [Atom.from_string(atom_str, namespace, dp_predicates) for atom_str in head_atoms_str]
+        body_atoms = [Atom.from_string(atom_str, namespace, dp_predicates, prefixes) for atom_str in body_atoms_str]
+        head_atoms = [Atom.from_string(atom_str, namespace, dp_predicates, prefixes) for atom_str in head_atoms_str]
 
         return Rule(body_atoms, head_atoms)
 
     def __str__(self):
-        body = self.body
-        head = self.head
-        if isinstance(self.body, List):
-            body = " ^ ".join(map(str, self.body))
-        if isinstance(self.head, List):
-            head = " ^ ".join(map(str, self.head))
+        body = " ^ ".join(map(str, self.body))
+        head = " ^ ".join(map(str, self.head))
+        return f"{body} -> {head}"
+
+    def to_string(self, prefixes: Optional[Mapping[str, str]] = None) -> str:
+        """Render a lossless rule string using QNames from *prefixes*.
+
+        IRIs without a matching prefix are emitted in ``<absolute-IRI>`` form.
+        Unlike ``str(rule)``, this preserves mixed namespaces and variable IRIs
+        and can be parsed back with :meth:`from_string`.
+        """
+        body = " ^ ".join(atom.to_string(prefixes) for atom in self.body)
+        head = " ^ ".join(atom.to_string(prefixes) for atom in self.head)
         return f"{body} -> {head}"
 
     def __repr__(self):
@@ -554,9 +766,9 @@ class Rule:
 
     def __eq__(self, other):
         if type(other) is type(self):
-            return self.body == other.body and self.head == other.head
+                return (set(self.body) == set(other.body) and set(self.head) == set(other.head)
+                    and frozenset(self.annotations() or ()) == frozenset(other.annotations() or ()))
         return False
 
     def __hash__(self):
-        return hash(("Rule", tuple(self.body) if isinstance(self.body, List) else self.body,
-                     tuple(self.head) if isinstance(self.head, List) else self.head))
+        return hash(("Rule", frozenset(self.body), frozenset(self.head), frozenset(self.annotations() or ())))
