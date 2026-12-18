@@ -2,31 +2,101 @@ import unittest
 
 from jpype import JDouble
 
-from owlapy.class_expression import OWLClass, OWLDataSomeValuesFrom, OWLObjectIntersectionOf, OWLObjectComplementOf, \
-    OWLObjectMinCardinality, OWLObjectMaxCardinality, OWLObjectExactCardinality, OWLDataMinCardinality, \
-    OWLDataMaxCardinality, OWLDataExactCardinality, OWLObjectHasSelf, OWLObjectHasValue, OWLObjectSomeValuesFrom, \
-    OWLObjectAllValuesFrom, OWLDataAllValuesFrom, OWLDataHasValue, OWLObjectUnionOf, OWLObjectOneOf, \
-    OWLFacetRestriction, OWLDatatypeRestriction, OWLDataOneOf, OWLThing
+from owlapy.class_expression import (
+    OWLClass,
+    OWLDataAllValuesFrom,
+    OWLDataExactCardinality,
+    OWLDataHasValue,
+    OWLDataMaxCardinality,
+    OWLDataMinCardinality,
+    OWLDataOneOf,
+    OWLDataSomeValuesFrom,
+    OWLDatatypeRestriction,
+    OWLFacetRestriction,
+    OWLObjectAllValuesFrom,
+    OWLObjectComplementOf,
+    OWLObjectExactCardinality,
+    OWLObjectHasSelf,
+    OWLObjectHasValue,
+    OWLObjectIntersectionOf,
+    OWLObjectMaxCardinality,
+    OWLObjectMinCardinality,
+    OWLObjectOneOf,
+    OWLObjectSomeValuesFrom,
+    OWLObjectUnionOf,
+    OWLThing,
+)
 from owlapy.iri import IRI
-from owlapy.owl_axiom import OWLAnnotationProperty, OWLAnnotation, OWLAnnotationAssertionAxiom, OWLDeclarationAxiom, \
-    OWLClassAssertionAxiom, OWLObjectPropertyAssertionAxiom, OWLDataPropertyAssertionAxiom, \
-    OWLNegativeDataPropertyAssertionAxiom, OWLNegativeObjectPropertyAssertionAxiom, OWLObjectPropertyDomainAxiom, \
-    OWLDataPropertyDomainAxiom, OWLAnnotationPropertyDomainAxiom, OWLAnnotationPropertyRangeAxiom, \
-    OWLObjectPropertyRangeAxiom, OWLDataPropertyRangeAxiom, OWLEquivalentDataPropertiesAxiom, \
-    OWLEquivalentObjectPropertiesAxiom, OWLEquivalentClassesAxiom, OWLDisjointClassesAxiom, \
-    OWLDisjointDataPropertiesAxiom, OWLDisjointObjectPropertiesAxiom, OWLHasKeyAxiom, OWLSubClassOfAxiom, \
-    OWLSubDataPropertyOfAxiom, OWLSubObjectPropertyOfAxiom, OWLSubAnnotationPropertyOfAxiom, \
-    OWLAsymmetricObjectPropertyAxiom, OWLFunctionalObjectPropertyAxiom, OWLInverseFunctionalObjectPropertyAxiom, \
-    OWLIrreflexiveObjectPropertyAxiom, OWLReflexiveObjectPropertyAxiom, OWLSymmetricObjectPropertyAxiom, \
-    OWLTransitiveObjectPropertyAxiom, OWLFunctionalDataPropertyAxiom, OWLDatatypeDefinitionAxiom, \
-    OWLDifferentIndividualsAxiom, OWLSameIndividualAxiom, OWLDisjointUnionAxiom, OWLInverseObjectPropertiesAxiom
-from owlapy.owl_data_ranges import OWLDataIntersectionOf, OWLDataUnionOf, OWLDataComplementOf
+from owlapy.owl_axiom import (
+    OWLAnnotation,
+    OWLAnnotationAssertionAxiom,
+    OWLAnnotationProperty,
+    OWLAnnotationPropertyDomainAxiom,
+    OWLAnnotationPropertyRangeAxiom,
+    OWLAsymmetricObjectPropertyAxiom,
+    OWLClassAssertionAxiom,
+    OWLDataPropertyAssertionAxiom,
+    OWLDataPropertyDomainAxiom,
+    OWLDataPropertyRangeAxiom,
+    OWLDatatypeDefinitionAxiom,
+    OWLDeclarationAxiom,
+    OWLDifferentIndividualsAxiom,
+    OWLDisjointClassesAxiom,
+    OWLDisjointDataPropertiesAxiom,
+    OWLDisjointObjectPropertiesAxiom,
+    OWLDisjointUnionAxiom,
+    OWLEquivalentClassesAxiom,
+    OWLEquivalentDataPropertiesAxiom,
+    OWLEquivalentObjectPropertiesAxiom,
+    OWLFunctionalDataPropertyAxiom,
+    OWLFunctionalObjectPropertyAxiom,
+    OWLHasKeyAxiom,
+    OWLInverseFunctionalObjectPropertyAxiom,
+    OWLInverseObjectPropertiesAxiom,
+    OWLIrreflexiveObjectPropertyAxiom,
+    OWLNegativeDataPropertyAssertionAxiom,
+    OWLNegativeObjectPropertyAssertionAxiom,
+    OWLObjectPropertyAssertionAxiom,
+    OWLObjectPropertyDomainAxiom,
+    OWLObjectPropertyRangeAxiom,
+    OWLReflexiveObjectPropertyAxiom,
+    OWLSameIndividualAxiom,
+    OWLSubAnnotationPropertyOfAxiom,
+    OWLSubClassOfAxiom,
+    OWLSubDataPropertyOfAxiom,
+    OWLSubObjectPropertyOfAxiom,
+    OWLSymmetricObjectPropertyAxiom,
+    OWLTransitiveObjectPropertyAxiom,
+)
+from owlapy.owl_data_ranges import (
+    OWLDataComplementOf,
+    OWLDataIntersectionOf,
+    OWLDataUnionOf,
+)
 from owlapy.owl_datatype import OWLDatatype
 from owlapy.owl_individual import OWLNamedIndividual
-from owlapy.owl_literal import OWLLiteral, IntegerOWLDatatype, BooleanOWLDatatype, DoubleOWLDatatype
-from owlapy.owl_property import OWLDataProperty, OWLObjectProperty, OWLObjectInverseOf
+from owlapy.owl_literal import (
+    BooleanOWLDatatype,
+    DoubleOWLDatatype,
+    IntegerOWLDatatype,
+    OWLLiteral,
+)
+from owlapy.owl_property import OWLDataProperty, OWLObjectInverseOf, OWLObjectProperty
 from owlapy.owlapi_mapper import OWLAPIMapper
 from owlapy.providers import owl_datatype_min_inclusive_restriction
+from owlapy.swrl import (
+    SWRLB,
+    BuiltInAtom,
+    ClassAtom,
+    DataPropertyAtom,
+    DataRangeAtom,
+    DifferentFromAtom,
+    DVariable,
+    IVariable,
+    ObjectPropertyAtom,
+    Rule,
+    SameAsAtom,
+)
 from owlapy.vocab import OWLFacet
 
 
@@ -47,7 +117,9 @@ class TestOWLAPIMapper(unittest.TestCase):
         ns = "http://dl-learner.org/mutagenesis#"
         nitrogen38 = OWLClass(IRI.create(ns, "Nitrogen-38"))
         charge = OWLDataProperty(IRI.create(ns, "charge"))
-        has_charge_more_than_0_85 = OWLDataSomeValuesFrom(charge, owl_datatype_min_inclusive_restriction(0.85))
+        has_charge_more_than_0_85 = OWLDataSomeValuesFrom(
+            charge, owl_datatype_min_inclusive_restriction(0.85)
+        )
         ce = OWLObjectIntersectionOf([nitrogen38, has_charge_more_than_0_85])
 
         # construct the class expression in owlapi
@@ -62,11 +134,19 @@ class TestOWLAPIMapper(unittest.TestCase):
 
         charge_property = data_factory.getOWLDataProperty(charge_iri)
         double_datatype = data_factory.getDoubleOWLDatatype()
-        facet_restriction = data_factory.getOWLFacetRestriction(OWLFacet.MIN_INCLUSIVE, JDouble(0.85))
-        datatype_restriction = data_factory.getOWLDatatypeRestriction(double_datatype, facet_restriction)
-        some_values_from = data_factory.getOWLDataSomeValuesFrom(charge_property, datatype_restriction)
+        facet_restriction = data_factory.getOWLFacetRestriction(
+            OWLFacet.MIN_INCLUSIVE, JDouble(0.85)
+        )
+        datatype_restriction = data_factory.getOWLDatatypeRestriction(
+            double_datatype, facet_restriction
+        )
+        some_values_from = data_factory.getOWLDataSomeValuesFrom(
+            charge_property, datatype_restriction
+        )
 
-        class_expression = data_factory.getOWLObjectIntersectionOf(nitrogen_class, some_values_from)
+        class_expression = data_factory.getOWLObjectIntersectionOf(
+            nitrogen_class, some_values_from
+        )
 
         # compare them with the mapped expression
         ce_converted = self.mapper.map_(ce)
@@ -154,7 +234,10 @@ class TestOWLAPIMapper(unittest.TestCase):
         self.assertEqual(dtr, self.mapper.map_(self.mapper.map_(dtr)))
         self.assertEqual(dio, self.mapper.map_(self.mapper.map_(dio)))
         self.assertEqual(doo, self.mapper.map_(self.mapper.map_(doo)))
-        self.assertCountEqual(list(duo.operands()), list(self.mapper.map_(self.mapper.map_(duo)).operands()))
+        self.assertCountEqual(
+            list(duo.operands()),
+            list(self.mapper.map_(self.mapper.map_(duo)).operands()),
+        )
         self.assertEqual(dco, self.mapper.map_(self.mapper.map_(dco)))
 
     def test_axiom_mapping(self):
@@ -164,17 +247,24 @@ class TestOWLAPIMapper(unittest.TestCase):
         av = OWLLiteral("Value of annotation")
         test_iri = IRI.create(self.test_ns + "test_iri")
         a = OWLAnnotation(ap, av)
-        aa = OWLAnnotationAssertionAxiom(IRI.create(self.test_ns + "test_annotation_subject"), a)
+        aa = OWLAnnotationAssertionAxiom(
+            IRI.create(self.test_ns + "test_annotation_subject"), a
+        )
         new_class = OWLClass(self.test_ns + "new_class")
         new_ind = OWLNamedIndividual(self.test_ns + "new_ind")
         new_dp = OWLDataProperty(self.test_ns + "new_dp")
         new_op = OWLObjectProperty(self.test_ns + "new_op")
-        dtr = OWLDatatypeRestriction(DoubleOWLDatatype, OWLFacetRestriction(OWLFacet.MAX_EXCLUSIVE, OWLLiteral(0.1)))
+        dtr = OWLDatatypeRestriction(
+            DoubleOWLDatatype,
+            OWLFacetRestriction(OWLFacet.MAX_EXCLUSIVE, OWLLiteral(0.1)),
+        )
         da = OWLDeclarationAxiom(new_class, [a])
         caa = OWLClassAssertionAxiom(self.i, new_class, [a])
         opaa = OWLObjectPropertyAssertionAxiom(self.i, self.op, new_ind, [a])
         dpaa = OWLDataPropertyAssertionAxiom(self.i, self.dp, OWLLiteral(1), [a])
-        ndpaa = OWLNegativeDataPropertyAssertionAxiom(self.i, self.dp, OWLLiteral(1), [a])
+        ndpaa = OWLNegativeDataPropertyAssertionAxiom(
+            self.i, self.dp, OWLLiteral(1), [a]
+        )
         nopaa = OWLNegativeObjectPropertyAssertionAxiom(self.i, self.op, new_ind, [a])
         opda = OWLObjectPropertyDomainAxiom(self.op, OWLThing, [a])
         opra = OWLObjectPropertyRangeAxiom(self.op, OWLThing, [a])
@@ -253,6 +343,7 @@ class TestOWLAPIMapper(unittest.TestCase):
         # functools.singledispatch falls back to MRO resolution over JPype proxies ("Inconsistent hierarchy").
         # noinspection PyUnresolvedReferences
         from java.util import ArrayList, HashSet, LinkedHashSet
+
         iris = [IRI.create(self.test_ns + name) for name in ("a", "b", "c")]
         for java_type in (HashSet, LinkedHashSet, ArrayList):
             with self.subTest(java_type=java_type.__name__):
@@ -261,3 +352,30 @@ class TestOWLAPIMapper(unittest.TestCase):
                     java_collection.add(self.mapper.map_(iri))
                 self.assertCountEqual(self.mapper.map_(java_collection), iris)
                 self.assertEqual(self.mapper.map_(java_type()), [])
+
+    def test_swrl_rule_and_atom_mapping(self):
+        x = IVariable(self.test_ns + "swrl-x")
+        y = IVariable(self.test_ns + "swrl-y")
+        value = DVariable(self.test_ns + "swrl-value")
+        other_individual = OWLNamedIndividual(self.test_ns + "other")
+        atoms = [
+            ClassAtom(self.c, x),
+            ClassAtom(self.c, self.i),
+            ObjectPropertyAtom(self.op, x, y),
+            ObjectPropertyAtom(self.op, self.i, other_individual),
+            DataPropertyAtom(self.dp, x, value),
+            DataPropertyAtom(self.dp, self.i, OWLLiteral(21)),
+            DataRangeAtom(IntegerOWLDatatype, value),
+            DataRangeAtom(IntegerOWLDatatype, OWLLiteral(21)),
+            BuiltInAtom(IRI.create(SWRLB + "greaterThan"), [value, OWLLiteral(18)]),
+            SameAsAtom(x, self.i),
+            DifferentFromAtom(self.i, other_individual),
+        ]
+        rule = Rule(atoms, [ClassAtom(self.c, y)])
+
+        java_rule = self.mapper.map_(rule)
+        round_tripped = self.mapper.map_(java_rule)
+
+        self.assertEqual(rule, round_tripped)
+        self.assertEqual(hash(rule), hash(round_tripped))
+        self.assertEqual(len(round_tripped.body), len(atoms))

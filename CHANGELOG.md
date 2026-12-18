@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- OWLAPI-backed SWRL support: `Rule` is now a logical axiom that `SyncOntology` can add, retrieve with `get_swrl_rules()`, and serialize; `OWLAPIMapper` converts rules and their supported atoms/arguments in both directions. `Rule.from_string()` and `Atom.from_string()` resolve prefixed names using a prefix map, while `Rule.to_string()` renders a lossless mixed-prefix form. HermiT/Openllet integration tests cover rule-driven inference, and HermiT tests cover rule-containing entailment/inconsistency justifications.
+
 ### Deprecated
 - `RDFLibReasoner`'s `infer_property_values` and `infer_data_property_values` arguments now emit a `DeprecationWarning` and will be removed in owlapy 2.0. They were stored but never read, so passing them never had an effect; `sub_properties=True` matches sub-property assertions in `instances()`. `docs/RDFLibReasoner.md` now lists the actual constructor arguments (#326)
 ### Changed
