@@ -1,6 +1,6 @@
 import unittest
 
-from jpype import JDouble
+from jpype import JClass, JDouble
 
 from owlapy.class_expression import (
     OWLClass,
@@ -65,6 +65,7 @@ from owlapy.owl_axiom import (
     OWLSubClassOfAxiom,
     OWLSubDataPropertyOfAxiom,
     OWLSubObjectPropertyOfAxiom,
+    OWLSubPropertyChainAxiom,
     OWLSymmetricObjectPropertyAxiom,
     OWLTransitiveObjectPropertyAxiom,
 )
@@ -352,6 +353,81 @@ class TestOWLAPIMapper(unittest.TestCase):
                     java_collection.add(self.mapper.map_(iri))
                 self.assertCountEqual(self.mapper.map_(java_collection), iris)
                 self.assertEqual(self.mapper.map_(java_type()), [])
+
+    def test_ordered_collection_mapping(self):
+        ArrayList = JClass("java.util.ArrayList")
+
+        iris = [IRI.create(self.test_ns + name) for name in ("a", "b", "c", "a")]
+        java_iris = [self.mapper.map_(iri) for iri in iris]
+
+        for values in (iris, tuple(iris), iter(iris)):
+            with self.subTest(python_type=type(values).__name__):
+                java_list = self.mapper.map_(values)
+                self.assertEqual([java_list.get(i) for i in range(java_list.size())], java_iris)
+
+        java_list = ArrayList()
+        for iri in java_iris:
+            java_list.add(iri)
+        self.assertEqual(self.mapper.map_(java_list), iris)
+
+    def test_property_chain_mapping_preserves_order_in_both_directions(self):
+        ArrayList = JClass("java.util.ArrayList")
+        OWLManager = JClass("org.semanticweb.owlapi.apibinding.OWLManager")
+
+        first = OWLObjectProperty(self.test_ns + "first")
+        second = OWLObjectProperty(self.test_ns + "second")
+        third = OWLObjectProperty(self.test_ns + "third")
+        chain = [first, OWLObjectInverseOf(second), third, first]
+        super_property = OWLObjectProperty(self.test_ns + "super")
+        java_chain = [self.mapper.map_(prop) for prop in chain]
+
+        axiom = OWLSubPropertyChainAxiom(chain, super_property)
+        mapped_java_axiom = self.mapper.map_(axiom)
+        actual_java_chain = mapped_java_axiom.getPropertyChain()
+        self.assertEqual(
+            [actual_java_chain.get(i) for i in range(actual_java_chain.size())], java_chain
+        )
+        self.assertEqual(self.mapper.map_(mapped_java_axiom), axiom)
+
+        # Build the OWLAPI axiom independently so two reversals cannot hide a bug.
+        independent_java_chain = ArrayList()
+        for prop in java_chain:
+            independent_java_chain.add(prop)
+        java_axiom = OWLManager.getOWLDataFactory().getOWLSubPropertyChainOfAxiom(
+            independent_java_chain, self.mapper.map_(super_property)
+        )
+        mapped_axiom = self.mapper.map_(java_axiom)
+        self.assertEqual(list(mapped_axiom.get_property_chain()), chain)
+        self.assertEqual(mapped_axiom.get_super_property(), super_property)
+
+    def test_property_chain_entailment_depends_on_order(self):
+        from owlapy.owl_ontology import SyncOntology
+        from owlapy.owl_reasoner import SyncReasoner
+
+        studies_at = OWLObjectProperty(self.test_ns + "studies_at")
+        located_in = OWLObjectProperty(self.test_ns + "located_in")
+        lives_in = OWLObjectProperty(self.test_ns + "lives_in")
+        reverse_lives_in = OWLObjectProperty(self.test_ns + "reverse_lives_in")
+        alice = OWLNamedIndividual(self.test_ns + "alice")
+        harvard = OWLNamedIndividual(self.test_ns + "harvard")
+        cambridge = OWLNamedIndividual(self.test_ns + "cambridge")
+
+        ontology = SyncOntology(self.test_ns + "chain-ontology", load=False)
+        ontology.add_axiom([
+            OWLSubPropertyChainAxiom([studies_at, located_in], lives_in),
+            OWLSubPropertyChainAxiom([located_in, studies_at], reverse_lives_in),
+            OWLObjectPropertyAssertionAxiom(alice, studies_at, harvard),
+            OWLObjectPropertyAssertionAxiom(harvard, located_in, cambridge),
+        ])
+
+        with SyncReasoner(ontology, reasoner="HermiT") as reasoner:
+            self.assertTrue(reasoner.has_consistent_ontology())
+            self.assertTrue(reasoner.is_entailed(
+                OWLObjectPropertyAssertionAxiom(alice, lives_in, cambridge)
+            ))
+            self.assertFalse(reasoner.is_entailed(
+                OWLObjectPropertyAssertionAxiom(alice, reverse_lives_in, cambridge)
+            ))
 
     def test_swrl_rule_and_atom_mapping(self):
         x = IVariable(self.test_ns + "swrl-x")
