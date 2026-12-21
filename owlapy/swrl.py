@@ -5,9 +5,10 @@ from abc import ABCMeta, abstractmethod
 from decimal import Decimal
 from typing import Iterable, List, Mapping, Optional, Union
 
-from owlapy.class_expression import OWLClass
+from owlapy.class_expression import OWLClass, OWLClassExpression
 from owlapy.iri import IRI
 from owlapy.owl_axiom import OWLLogicalAxiom
+from owlapy.owl_data_ranges import OWLDataRange
 from owlapy.owl_datatype import OWLDatatype
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_literal import BooleanOWLDatatype, DecimalOWLDatatype, DoubleOWLDatatype, FloatOWLDatatype, OWLLiteral, lexical_literal
@@ -57,26 +58,8 @@ def _iri_remainder(iri: str) -> str:
 
 
 def _split_arguments(raw_args: str) -> List[str]:
-    """Split comma-separated arguments without splitting inside quoted values."""
-    args = []
-    start = 0
-    quote = None
-    escaped = False
-    for index, char in enumerate(raw_args):
-        if escaped:
-            escaped = False
-        elif char == "\\" and quote is not None:
-            escaped = True
-        elif quote is not None:
-            if char == quote:
-                quote = None
-        elif char in ("'", '"'):
-            quote = char
-        elif char == ",":
-            args.append(raw_args[start:index].strip())
-            start = index + 1
-    args.append(raw_args[start:].strip())
-    return [arg for arg in args if arg]
+    """Split comma-separated arguments without splitting inside quoted values or ``<IRI>`` tokens."""
+    return [arg for arg in _split_top_level(raw_args, ",") if arg]
 
 
 def _split_top_level(text: str, delimiter: str) -> List[str]:
@@ -134,7 +117,12 @@ def _render_iri(iri: str, prefixes: Optional[Mapping[str, str]] = None) -> str:
 
 
 def _render_variable(variable: "Variable", prefixes: Optional[Mapping[str, str]] = None) -> str:
-    return "?" + _render_iri(variable.iri.str, prefixes)
+    iri = variable.iri.str
+    local_name = iri[len(SWRL):]
+    # Unprefixed ``?x`` parses as ``swrl#x``, so the default namespace needs no prefix.
+    if iri.startswith(SWRL) and re.fullmatch(r"[A-Za-z_][\w.-]*", local_name):
+        return "?" + local_name
+    return "?" + _render_iri(iri, prefixes)
 
 
 def _render_argument(argument, prefixes: Optional[Mapping[str, str]] = None) -> str:
@@ -148,13 +136,14 @@ def _render_argument(argument, prefixes: Optional[Mapping[str, str]] = None) -> 
     raise TypeError(f"Unsupported SWRL argument: {argument!r}")
 
 
-def _literal_argument(value: str, datatype_iri: Optional[str] = None) -> OWLLiteral:
+def _literal_argument(value: str, datatype_iri: Optional[str] = None,
+                      prefixes: Optional[Mapping[str, str]] = None) -> OWLLiteral:
     """Parse a simple SWRL literal, retaining explicit datatype IRIs when supplied."""
     value = value.strip()
     typed_literal = re.fullmatch(r"(.+)\^\^(.+)", value)
     if typed_literal:
         value = typed_literal.group(1).strip()
-        datatype_iri = _resolve_iri(typed_literal.group(2).strip(), "")
+        datatype_iri = _resolve_iri(typed_literal.group(2).strip(), "", prefixes)
     if value.startswith(("'", '"')):
         try:
             parsed = ast.literal_eval(value)
@@ -299,17 +288,18 @@ class Atom(metaclass=ABCMeta):
         def data_argument(value: str):
             if value.startswith("?"):
                 return DVariable(_resolve_iri(value[1:], SWRL, prefixes))
-            return _literal_argument(value)
+            return _literal_argument(value, prefixes=prefixes)
 
         is_datatype = predicate.strip("<>") in DATATYPES or resolved_predicate.startswith(XSD)
         if len(args) == 1 and is_datatype:
             datatype_iri = resolved_predicate if ":" in predicate or predicate.startswith("<") else XSD + predicate
-            argument = DVariable(_resolve_iri(args[0][1:], SWRL, prefixes)) if args[0].startswith("?") else _literal_argument(args[0], datatype_iri)
+            argument = DVariable(_resolve_iri(args[0][1:], SWRL, prefixes)) if args[0].startswith("?") else _literal_argument(args[0], datatype_iri, prefixes)
             return DataRangeAtom(OWLDatatype(datatype_iri), argument)
         if len(args) == 1:
             return ClassAtom(OWLClass(resolved_predicate), individual_argument(args[0]))
 
-        if len(args) == 2 and not same_as and not different_from and local_predicate not in BUILTINS:
+        is_builtin = local_predicate in BUILTINS and (predicate in BUILTINS or resolved_predicate.startswith(SWRLB))
+        if len(args) == 2 and not same_as and not different_from and not is_builtin:
             data_predicates = set(dp_predicates or [])
             data_predicates.update(_resolve_iri(item, namespace, prefixes) for item in (dp_predicates or []))
             if predicate in data_predicates or resolved_predicate in data_predicates or local_predicate in data_predicates:
@@ -321,7 +311,7 @@ class Atom(metaclass=ABCMeta):
             arguments = [individual_argument(arg) for arg in args]
             return SameAsAtom(*arguments) if same_as else DifferentFromAtom(*arguments)
 
-        if local_predicate in BUILTINS and (predicate in BUILTINS or resolved_predicate.startswith(SWRLB)):
+        if is_builtin:
             builtin_iri = resolved_predicate if ":" in predicate or predicate.startswith("<") else SWRLB + predicate
             return BuiltInAtom(IRI.create(builtin_iri), [data_argument(arg) for arg in args])
 
@@ -351,20 +341,28 @@ def r(argument):
     """Returns the right string format of a given argument depending on its type"""
     if isinstance(argument, Variable):
         return str(argument)
+    if isinstance(argument, OWLLiteral):
+        return str(argument.get_literal())
+    if not hasattr(argument, "iri"):
+        from owlapy.render import owl_expression_to_dl
+        return f"({owl_expression_to_dl(argument)})"
     return argument.iri.remainder
 
 def t(argument):
     """Returns the representation for a given argument"""
+    if not hasattr(argument, "iri"):
+        return repr(argument)
     return f"{type(argument).__name__}({argument.iri.str})"
 
 class ClassAtom(Atom):
     """Represents a class atom in SWRL syntax"""
     argument1: Union[IVariable, OWLNamedIndividual]
-    cls: OWLClass
+    cls: OWLClassExpression
 
-    def __init__(self, cls: OWLClass, argument1: Union[IVariable, OWLNamedIndividual]):
-        if not isinstance(cls, OWLClass):
-            raise TypeError(f"Expected 'cls' to be an instance of OWLClass, got {type(cls).__name__} instead ({cls!r}).")
+    def __init__(self, cls: OWLClassExpression, argument1: Union[IVariable, OWLNamedIndividual]):
+        # SWRL allows any class expression here (e.g. Protégé's ``(hasChild some Person)(?x)``).
+        if not isinstance(cls, OWLClassExpression):
+            raise TypeError(f"Expected 'cls' to be an instance of OWLClassExpression, got {type(cls).__name__} instead ({cls!r}).")
         if not isinstance(argument1, (IVariable, OWLNamedIndividual)):
             raise TypeError(f"Expected 'argument1' to be an instance of IVariable or OWLNamedIndividual, got {type(argument1).__name__} instead ({argument1!r}).")
         self.cls = cls
@@ -402,11 +400,12 @@ class ClassAtom(Atom):
 class DataRangeAtom(Atom):
     """Represents a data range atom in SWRL syntax"""
     argument1: Union[DVariable, OWLLiteral]
-    datatype: OWLDatatype
+    datatype: OWLDataRange
 
-    def __init__(self, datatype: OWLDatatype, argument1: Union[DVariable, OWLLiteral]):
-        if not isinstance(datatype, OWLDatatype):
-            raise TypeError(f"Expected 'datatype' to be an instance of OWLDatatype, got {type(datatype).__name__} instead ({datatype!r}).")
+    def __init__(self, datatype: OWLDataRange, argument1: Union[DVariable, OWLLiteral]):
+        # SWRL allows any data range here (e.g. ``{1, 2}`` or ``xsd:integer[>= 18]``).
+        if not isinstance(datatype, OWLDataRange):
+            raise TypeError(f"Expected 'datatype' to be an instance of OWLDataRange, got {type(datatype).__name__} instead ({datatype!r}).")
         if not isinstance(argument1, (DVariable, OWLLiteral)):
             raise TypeError(f"Expected 'argument1' to be an instance of DVariable or OWLLiteral, got {type(argument1).__name__} instead ({argument1!r}).")
         self.datatype = datatype
@@ -666,6 +665,11 @@ class BuiltInAtom(Atom):
 
 
 def _render_atom(atom: Atom, prefixes: Optional[Mapping[str, str]] = None) -> str:
+    anonymous = (atom.cls if isinstance(atom, ClassAtom) and not isinstance(atom.cls, OWLClass) else
+                 atom.datatype if isinstance(atom, DataRangeAtom) and not isinstance(atom.datatype, OWLDatatype) else None)
+    if anonymous is not None:
+        raise TypeError(f"SWRL rule syntax cannot express the anonymous predicate {anonymous!r}; "
+                        "only named classes and datatypes can be rendered with to_string(). Use str() to display it.")
     if isinstance(atom, ClassAtom):
         predicate = _render_iri(atom.cls.str, prefixes)
         arguments = _render_argument(atom.argument1, prefixes)

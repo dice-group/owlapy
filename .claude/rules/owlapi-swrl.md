@@ -89,7 +89,9 @@ the default for unprefixed local names. `xsd:` and `swrlb:` are predefined. Data
 identified with `dp_predicates=[...]`, since a predicate's spelling alone cannot distinguish object/data properties.
 For parsers built around an ontology, use `onto.get_prefixes()` as the `prefixes` mapping when it contains the desired
 prefixes. Use `rule.to_string(prefixes)` for lossless rendering: matching IRIs use QNames, and unmatched IRIs plus
-non-default variable IRIs are emitted as `<absolute-IRI>` tokens. `str(rule)` remains a compact display form and only
+variable IRIs outside the default `swrl#` namespace use a QName or `<absolute-IRI>` token (`?x` stays `?x`).
+`ClassAtom`/`DataRangeAtom` accept any class expression/data range, but `to_string()` raises `TypeError` for anonymous
+predicates (SWRL rule syntax cannot spell them); `str(rule)` displays them in DL syntax. `str(rule)` remains a compact display form and only
 prints local names, so it is not safe for mixed namespaces or round-tripping.
 
 Use `onto.get_swrl_rules()` to retrieve SWRL rules; they are not TBox axioms. `axiom.body` and `axiom.head` are lists.
