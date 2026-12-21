@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Tests for `LRUCache` (`owlapy.utils.cache`), including regression tests that a cached function runs once per distinct key and that its hit/miss statistics and evictions match `functools.lru_cache`. `LRUCache` is now documented (class and method docstrings) and `cache_info()` returns a module-level `CacheInfo` named tuple
+
+### Fixed
+- `LRUCache`: assigning to a key that is already cached now replaces its value and marks it as most recently used, like a normal mapping. Before, `c['a'] = 1; c['a'] = 99` silently kept `1`
 ### Changed
 - `RDFLibReasoner`: `data_property_values`, `equivalent_classes`, `disjoint_classes`, `same_individuals`, `different_individuals` (including `owl:AllDifferent` lists) and the cache-miss path of `sub_classes(direct=True)`/`_direct_superclasses` answer from direct rdflib graph lookups instead of one SPARQL query per call (2.5-9.4 ms each on Carcinogenesis). Results are unchanged; the sub/superclass caches and `flush()` behave as before
 ### Added
