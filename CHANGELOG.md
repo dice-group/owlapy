@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `RDFLibReasoner`: `data_property_values`, `equivalent_classes`, `disjoint_classes`, `same_individuals`, `different_individuals` (including `owl:AllDifferent` lists) and the cache-miss path of `sub_classes(direct=True)`/`_direct_superclasses` answer from direct rdflib graph lookups instead of one SPARQL query per call (2.5-9.4 ms each on Carcinogenesis). Results are unchanged; the sub/superclass caches and `flush()` behave as before
 ### Added
 - OWLAPI-backed SWRL support: `Rule` is now a logical axiom that `SyncOntology` can add, retrieve with `get_swrl_rules()`, and serialize; `OWLAPIMapper` converts rules and their supported atoms/arguments in both directions. `Rule.from_string()` and `Atom.from_string()` resolve prefixed names using a prefix map, while `Rule.to_string()` renders a lossless mixed-prefix form. HermiT/Openllet integration tests cover rule-driven inference, and HermiT tests cover rule-containing entailment/inconsistency justifications (#331, #332)
 

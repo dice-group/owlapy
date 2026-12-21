@@ -3,7 +3,8 @@ import logging
 import warnings
 from typing import Dict, FrozenSet, Iterable, Literal, Optional, Set, Union
 
-from rdflib import OWL, RDF, Graph, URIRef
+from rdflib import OWL, RDF, RDFS, Graph, URIRef
+from rdflib import Literal as RDFLiteral
 
 from owlapy._rdflib_instance_index import InstanceIndex
 from owlapy.abstracts.abstract_owl_ontology import AbstractOWLOntology
@@ -462,25 +463,15 @@ class RDFLibReasoner(AbstractOWLReasoner):
         return {c for c in named if not any(not s.is_owl_thing() for s in self._direct_superclasses(c))}
 
     def _direct_subclasses(self, cls: OWLClass) -> Iterable[OWLClass]:
-        """Get direct subclasses using cache or SPARQL."""
+        """Get direct subclasses using cache or a direct graph lookup."""
         # Check cache
         if cls in self._subclass_cache:
             return iter(self._subclass_cache[cls])
 
-        cls_uri = URIRef(cls.str)
-
-        query = f"""
-        SELECT DISTINCT ?sub
-        WHERE {{
-            ?sub rdfs:subClassOf <{cls_uri}> .
-            FILTER(isIRI(?sub))
-        }}
-        """
-
-        results = self._graph.query(query)
         subclasses = {
-            OWLClass(IRI.create(str(row.sub)))
-            for row in results
+            OWLClass(IRI.create(str(sub)))
+            for sub in self._graph.subjects(RDFS.subClassOf, URIRef(cls.str))
+            if isinstance(sub, URIRef)
         }
 
         # Update cache
@@ -543,25 +534,15 @@ class RDFLibReasoner(AbstractOWLReasoner):
         return iter({s for s in self._all_superclasses(ce) if not s.is_owl_thing()} | {OWLThing})
 
     def _direct_superclasses(self, cls: OWLClass) -> Iterable[OWLClass]:
-        """Get direct superclasses using cache or SPARQL."""
+        """Get direct superclasses using cache or a direct graph lookup."""
         # Check cache
         if cls in self._superclass_cache:
             return iter(self._superclass_cache[cls])
 
-        cls_uri = URIRef(cls.str)
-
-        query = f"""
-        SELECT DISTINCT ?super
-        WHERE {{
-            <{cls_uri}> rdfs:subClassOf ?super .
-            FILTER(isIRI(?super))
-        }}
-        """
-
-        results = self._graph.query(query)
         superclasses = {
-            OWLClass(IRI.create(str(row.super)))
-            for row in results
+            OWLClass(IRI.create(str(sup)))
+            for sup in self._graph.objects(URIRef(cls.str), RDFS.subClassOf)
+            if isinstance(sup, URIRef)
         }
 
         # Update cache
@@ -611,23 +592,8 @@ class RDFLibReasoner(AbstractOWLReasoner):
         if not isinstance(ce, OWLClass):
             return iter([])
 
-        cls_uri = URIRef(ce.str)
-
-        query = f"""
-        SELECT DISTINCT ?equiv
-        WHERE {{
-            {{ <{cls_uri}> owl:equivalentClass ?equiv }}
-            UNION
-            {{ ?equiv owl:equivalentClass <{cls_uri}> }}
-            FILTER(isIRI(?equiv) && ?equiv != <{cls_uri}>)
-        }}
-        """
-
-        results = self._graph.query(query)
-        return (
-            OWLClass(IRI.create(str(row.equiv)))
-            for row in results
-        )
+        linked = self._linked_iris(URIRef(ce.str), OWL.equivalentClass)
+        return (OWLClass(IRI.create(str(iri))) for iri in linked)
 
     def disjoint_classes(
         self,
@@ -647,23 +613,20 @@ class RDFLibReasoner(AbstractOWLReasoner):
         if not isinstance(ce, OWLClass):
             return iter([])
 
-        cls_uri = URIRef(ce.str)
+        linked = self._linked_iris(URIRef(ce.str), OWL.disjointWith)
+        return (OWLClass(IRI.create(str(iri))) for iri in linked)
 
-        query = f"""
-        SELECT DISTINCT ?disjoint
-        WHERE {{
-            {{ <{cls_uri}> owl:disjointWith ?disjoint }}
-            UNION
-            {{ ?disjoint owl:disjointWith <{cls_uri}> }}
-            FILTER(isIRI(?disjoint) && ?disjoint != <{cls_uri}>)
-        }}
+    def _linked_iris(self, node: URIRef, predicate: URIRef) -> Dict[URIRef, None]:
+        """IRIs linked to node by predicate in either direction, without node itself.
+
+        A direct graph lookup (the SPARQL UNION it replaces cost milliseconds per call). Evaluated
+        eagerly, like the query was, so the caller's generator sees the graph as of the call.
+        Returned as an insertion-ordered dict used as an ordered set.
         """
-
-        results = self._graph.query(query)
-        return (
-            OWLClass(IRI.create(str(row.disjoint)))
-            for row in results
-        )
+        linked = dict.fromkeys(o for o in self._graph.objects(node, predicate) if isinstance(o, URIRef))
+        linked.update(dict.fromkeys(s for s in self._graph.subjects(predicate, node) if isinstance(s, URIRef)))
+        linked.pop(node, None)
+        return linked
 
     def object_property_values(
         self,
@@ -807,19 +770,10 @@ class RDFLibReasoner(AbstractOWLReasoner):
 
     def data_property_values(self, e: OWLNamedIndividual, pe: OWLDataProperty) -> Iterable[OWLLiteral]:
         """Gets the data property values for the specified entity and data property."""
-        e_uri = URIRef(e.str)
-        prop_uri = URIRef(pe.str)
-
-        query = f"""
-        SELECT DISTINCT ?value
-        WHERE {{
-            <{e_uri}> <{prop_uri}> ?value .
-            FILTER(isLiteral(?value))
-        }}
-        """
-        results = self._graph.query(query)
-        for row in results:
-            lit = row.value
+        # A direct triple lookup, deduplicated by term identity like the SPARQL DISTINCT it replaces.
+        literals = dict.fromkeys(
+            o for o in self._graph.objects(URIRef(e.str), URIRef(pe.str)) if isinstance(o, RDFLiteral))
+        for lit in literals:
             try:
                 yield OWLLiteral(lit.toPython())
             except NotImplementedError:
@@ -831,50 +785,50 @@ class RDFLibReasoner(AbstractOWLReasoner):
     def different_individuals(self, ind: OWLNamedIndividual) -> Iterable[OWLNamedIndividual]:
         """Gets the individuals that are different from the specified individual."""
         ind_uri = URIRef(ind.str)
+        others = self._linked_iris(ind_uri, OWL.differentFrom)
+        for list_node in self._all_different_lists_containing(ind_uri):
+            for member in self._rdf_list_members(list_node):
+                if isinstance(member, URIRef) and member != ind_uri:
+                    others[member] = None
+        return (OWLNamedIndividual(IRI.create(str(iri))) for iri in others)
 
-        query = f"""
-        SELECT DISTINCT ?other
-        WHERE {{
-            {{ <{ind_uri}> owl:differentFrom ?other }}
-            UNION
-            {{ ?other owl:differentFrom <{ind_uri}> }}
-            UNION
-            {{
-                ?axiom a owl:AllDifferent ;
-                       owl:distinctMembers ?list .
-                ?list rdf:rest*/rdf:first <{ind_uri}> .
-                ?list rdf:rest*/rdf:first ?other .
-            }}
-            UNION
-            {{
-                ?axiom a owl:AllDifferent ;
-                       owl:members ?list .
-                ?list rdf:rest*/rdf:first <{ind_uri}> .
-                ?list rdf:rest*/rdf:first ?other .
-            }}
-            FILTER(isIRI(?other) && ?other != <{ind_uri}>)
-        }}
+    def _all_different_lists_containing(self, member: URIRef) -> Set:
+        """List nodes ?list of an owl:AllDifferent (owl:distinctMembers/owl:members) with
+        `?list rdf:rest*/rdf:first member`.
+
+        Starts from the list cells whose rdf:first is member and climbs rdf:rest backwards, so the cost
+        depends on how often member occurs, not on how many AllDifferent axioms the graph has.
         """
+        graph = self._graph
+        reaching: Set = set()
+        stack = list(graph.subjects(RDF.first, member))
+        while stack:
+            node = stack.pop()
+            if node not in reaching:
+                reaching.add(node)
+                stack.extend(graph.subjects(RDF.rest, node))
+        return {
+            node for node in reaching
+            for predicate in (OWL.distinctMembers, OWL.members)
+            for axiom in graph.subjects(predicate, node)
+            if (axiom, RDF.type, OWL.AllDifferent) in graph
+        }
 
-        results = self._graph.query(query)
-        return (OWLNamedIndividual(IRI.create(str(row.other))) for row in results)
+    def _rdf_list_members(self, head) -> list:
+        """Every rdf:first reachable from head via rdf:rest* (as the `rdf:rest*/rdf:first` path does)."""
+        members, seen, stack = [], set(), [head]
+        while stack:
+            node = stack.pop()
+            if node not in seen:
+                seen.add(node)
+                members.extend(self._graph.objects(node, RDF.first))
+                stack.extend(self._graph.objects(node, RDF.rest))
+        return members
 
     def same_individuals(self, ind: OWLNamedIndividual):
         """Gets the individuals that are the same as the specified individual."""
-        ind_uri = URIRef(ind.str)
-
-        query = f"""
-        SELECT DISTINCT ?same
-        WHERE {{
-            {{ <{ind_uri}> owl:sameAs ?same }}
-            UNION
-            {{ ?same owl:sameAs <{ind_uri}> }}
-            FILTER(isIRI(?same) && ?same != <{ind_uri}>)
-        }}
-        """
-
-        results = self._graph.query(query)
-        return (OWLNamedIndividual(IRI.create(str(row.same))) for row in results)
+        linked = self._linked_iris(URIRef(ind.str), OWL.sameAs)
+        return (OWLNamedIndividual(IRI.create(str(iri))) for iri in linked)
 
     def _equivalent_properties(self, pe, wrap_cls) -> Iterable:
         """Shared SPARQL for equivalent_object_properties/equivalent_data_properties."""
