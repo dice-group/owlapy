@@ -812,6 +812,10 @@ rule = Rule.from_string(
 )
 ```
 
+`ClassAtom` accepts any class expression and `DataRangeAtom` any data range (e.g. `ClassAtom(OWLObjectSomeValuesFrom(has_child, person), x)`),
+as OWLAPI and Protégé allow. Such rules can be added, saved, reloaded and reasoned over, but SWRL rule syntax has no
+spelling for an anonymous predicate, so `rule.to_string()` raises `TypeError` for them; `str(rule)` still displays them.
+
 ## Quick Import Reference
 
 ```python

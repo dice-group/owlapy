@@ -511,3 +511,93 @@ def test_swrl_rule_is_in_inconsistency_justification():
         )
         for justification in justifications
     )
+
+
+def test_all_swrl_atom_kinds_survive_save_and_reload(tmp_path):
+    """Every atom kind the mapper supports, plus a rule annotation, must survive OWL/XML serialization."""
+    from owlapy.iri import IRI
+    from owlapy.owl_axiom import OWLAnnotation, OWLAnnotationProperty
+    from owlapy.owl_literal import IntegerOWLDatatype, OWLLiteral
+    from owlapy.owl_property import OWLDataProperty
+    from owlapy.swrl import SWRLB, BuiltInAtom, DataPropertyAtom, DataRangeAtom, DifferentFromAtom, DVariable, SameAsAtom
+
+    ns = "http://example.org/swrl-roundtrip#"
+    person, adult = OWLClass(ns + "Person"), OWLClass(ns + "Adult")
+    knows, age = OWLObjectProperty(ns + "knows"), OWLDataProperty(ns + "age")
+    alice, bob = OWLNamedIndividual(ns + "alice"), OWLNamedIndividual(ns + "bob")
+    x, y, a = IVariable(ns + "x"), IVariable(ns + "y"), DVariable(ns + "a")
+    label = OWLAnnotation(OWLAnnotationProperty("http://www.w3.org/2000/01/rdf-schema#label"), OWLLiteral("adult rule"))
+    rule = Rule(
+        [ClassAtom(person, x), ObjectPropertyAtom(knows, x, y), DataPropertyAtom(age, x, a),
+         DataRangeAtom(IntegerOWLDatatype, a), BuiltInAtom(IRI.create(SWRLB + "greaterThanOrEqual"), [a, OWLLiteral(18)]),
+         SameAsAtom(y, bob), DifferentFromAtom(x, alice)],
+        [ClassAtom(adult, x), ObjectPropertyAtom(knows, y, x)],
+        annotations=[label],
+    )
+    ontology = SyncOntology(ns + "ontology", load=False)
+    ontology.add_axiom(rule)
+    path = str(tmp_path / "all-atoms.owl")
+    ontology.save(path)
+
+    loaded = list(SyncOntology(path).get_swrl_rules())
+    assert loaded == [rule]
+    # OWLAPI does not preserve atom order; the data variable must still come back as a DVariable.
+    (data_atom,) = [atom for atom in loaded[0].body if isinstance(atom, DataPropertyAtom)]
+    assert isinstance(data_atom.argument2, DVariable)
+    assert loaded[0].annotations() == [label]
+
+
+def test_swrl_data_property_builtin_rule_is_executed():
+    from owlapy.owl_axiom import OWLDataPropertyAssertionAxiom
+    from owlapy.owl_literal import OWLLiteral
+    from owlapy.owl_property import OWLDataProperty
+
+    ns = "http://example.org/swrl-builtin#"
+    adult, age = OWLClass(ns + "Adult"), OWLDataProperty(ns + "age")
+    alice, bob = OWLNamedIndividual(ns + "alice"), OWLNamedIndividual(ns + "bob")
+    rule = Rule.from_string("ex:age(?p, ?a) ^ swrlb:greaterThanOrEqual(?a, 18) -> ex:Adult(?p)",
+                            dp_predicates=["ex:age"], prefixes={"ex": ns})
+    ontology = SyncOntology(ns + "ontology", load=False)
+    ontology.add_axiom([OWLDataPropertyAssertionAxiom(alice, age, OWLLiteral(30)),
+                        OWLDataPropertyAssertionAxiom(bob, age, OWLLiteral(12)), rule])
+    with SyncReasoner(ontology, reasoner="Openllet") as reasoner:
+        assert set(reasoner.instances(adult)) == {alice}
+
+
+def test_anonymous_class_and_data_range_atoms_map_save_and_reason(tmp_path):
+    """OWLAPI allows class expressions and data ranges as SWRL atom predicates (e.g. rules written in Protégé)."""
+    from owlapy.class_expression import OWLDatatypeRestriction, OWLFacetRestriction, OWLObjectSomeValuesFrom
+    from owlapy.owl_axiom import OWLDataPropertyAssertionAxiom
+    from owlapy.owl_literal import IntegerOWLDatatype, OWLLiteral
+    from owlapy.owl_property import OWLDataProperty
+    from owlapy.owlapi_mapper import OWLAPIMapper
+    from owlapy.swrl import DataPropertyAtom, DataRangeAtom, DVariable
+    from owlapy.vocab import OWLFacet
+
+    ns = "http://example.org/swrl-anonymous#"
+    person, parent, adult = OWLClass(ns + "Person"), OWLClass(ns + "Parent"), OWLClass(ns + "Adult")
+    has_child, age = OWLObjectProperty(ns + "hasChild"), OWLDataProperty(ns + "age")
+    alice, bob, carol = (OWLNamedIndividual(ns + name) for name in ("alice", "bob", "carol"))
+    x, a = IVariable(ns + "x"), DVariable(ns + "a")
+    parent_rule = Rule([ClassAtom(OWLObjectSomeValuesFrom(has_child, person), x)], [ClassAtom(parent, x)])
+    adult_ages = OWLDatatypeRestriction(IntegerOWLDatatype, OWLFacetRestriction(OWLFacet.MIN_INCLUSIVE, 18))
+    adult_rule = Rule([DataPropertyAtom(age, x, a), DataRangeAtom(adult_ages, a)], [ClassAtom(adult, x)])
+
+    ontology = SyncOntology(ns + "ontology", load=False)
+    mapper = OWLAPIMapper()
+    assert mapper.map_(mapper.map_(parent_rule)) == parent_rule
+    assert mapper.map_(mapper.map_(adult_rule)) == adult_rule
+
+    ontology.add_axiom([
+        OWLClassAssertionAxiom(bob, person), OWLObjectPropertyAssertionAxiom(alice, has_child, bob),
+        OWLDataPropertyAssertionAxiom(alice, age, OWLLiteral(40)),
+        OWLDataPropertyAssertionAxiom(carol, age, OWLLiteral(7)),
+        parent_rule, adult_rule,
+    ])
+    path = str(tmp_path / "anonymous-atoms.owl")
+    ontology.save(path)
+    loaded = SyncOntology(path)
+    assert set(loaded.get_swrl_rules()) == {parent_rule, adult_rule}
+
+    with SyncReasoner(loaded, reasoner="HermiT") as reasoner:
+        assert set(reasoner.instances(parent)) == {alice}

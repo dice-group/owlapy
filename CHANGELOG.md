@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- OWLAPI-backed SWRL support: `Rule` is now a logical axiom that `SyncOntology` can add, retrieve with `get_swrl_rules()`, and serialize; `OWLAPIMapper` converts rules and their supported atoms/arguments in both directions. `Rule.from_string()` and `Atom.from_string()` resolve prefixed names using a prefix map, while `Rule.to_string()` renders a lossless mixed-prefix form. HermiT/Openllet integration tests cover rule-driven inference, and HermiT tests cover rule-containing entailment/inconsistency justifications.
+- OWLAPI-backed SWRL support: `Rule` is now a logical axiom that `SyncOntology` can add, retrieve with `get_swrl_rules()`, and serialize; `OWLAPIMapper` converts rules and their supported atoms/arguments in both directions. `Rule.from_string()` and `Atom.from_string()` resolve prefixed names using a prefix map, while `Rule.to_string()` renders a lossless mixed-prefix form. HermiT/Openllet integration tests cover rule-driven inference, and HermiT tests cover rule-containing entailment/inconsistency justifications (#331, #332)
 
 ### Deprecated
 - `RDFLibReasoner`'s `infer_property_values` and `infer_data_property_values` arguments now emit a `DeprecationWarning` and will be removed in owlapy 2.0. They were stored but never read, so passing them never had an effect; `sub_properties=True` matches sub-property assertions in `instances()`. `docs/RDFLibReasoner.md` now lists the actual constructor arguments (#326)
@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - An `IRI` that went through `pickle` (e.g. when sent to a `multiprocessing` worker), and every entity or class expression containing one, no longer compared equal to the original: unpickling restored the namespace string without interning it, and `IRI.__eq__` compares namespaces by identity. Unpickling now goes through the constructor and returns the same interned `IRI` (#325)
+- SWRL follow-ups to #332: `get_swrl_rules()` no longer fails with `RuntimeError: Inconsistent hierarchy` on an annotated rule read back from a file, because the mapper now handles OWLAPI's `OWLAnnotationImplNotAnnotated`. `Rule.to_string(prefixes)` output can now be parsed back when a typed literal's datatype uses a prefix from `prefixes` (e.g. `"5"^^fam:myType`, or `xsd` bound to another name). A property whose local name is also a built-in, such as `fam:equal(?x, ?y)`, now parses as a property atom instead of raising `ValueError`. Commas inside `<IRI>` arguments no longer split them
+- SWRL rules whose class atom uses a class expression (e.g. Protégé's `(hasChild some Person)(?x)`) or whose data-range atom uses a data range such as `xsd:integer[>= 18]` no longer fail to load: `ClassAtom` now accepts any `OWLClassExpression` and `DataRangeAtom` any `OWLDataRange`. `Rule.to_string()` raises a clear `TypeError` for these, since SWRL rule syntax cannot spell anonymous predicates; `str(rule)` shows them in DL syntax. `Rule.to_string()` also prints variables in the default namespace as `?x` instead of `?swrl:x`
 
 ## [1.7.0] - 2026-11-23
 

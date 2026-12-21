@@ -2,8 +2,9 @@ import unittest
 
 import pytest
 
-from owlapy.class_expression import OWLClass
+from owlapy.class_expression import OWLClass, OWLDataOneOf, OWLDatatypeRestriction, OWLFacetRestriction, OWLObjectSomeValuesFrom
 from owlapy.iri import IRI
+from owlapy.owl_datatype import OWLDatatype
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_literal import IntegerOWLDatatype, OWLLiteral
 from owlapy.owl_property import OWLDataProperty, OWLObjectProperty
@@ -22,6 +23,7 @@ from owlapy.swrl import (
     Rule,
     SameAsAtom,
 )
+from owlapy.vocab import OWLFacet
 
 
 class TestSWRL(unittest.TestCase):
@@ -474,3 +476,126 @@ class TestSWRLTypeChecks(unittest.TestCase):
             self.assertIsInstance(arg, (DVariable, OWLLiteral))
         self.assertEqual(atom.arguments[0], DVariable(SWRL + "x"))
         self.assertEqual(atom.arguments[1], OWLLiteral(40))
+
+
+class TestPrefixedParsingRegressions(unittest.TestCase):
+    """Regressions for parsing gaps found reviewing #332."""
+    NS = "http://example.org/fam#"
+    XSD = "http://www.w3.org/2001/XMLSchema#"
+    PREFIXES = {"fam": NS}
+
+    def test_user_property_named_like_a_builtin_is_not_a_builtin(self):
+        for name in ("equal", "add", "contains"):
+            atom = Atom.from_string(f"fam:{name}(?x, ?y)", prefixes=self.PREFIXES)
+            self.assertIsInstance(atom, ObjectPropertyAtom)
+            self.assertEqual(atom.prop, OWLObjectProperty(self.NS + name))
+        atom = Atom.from_string("fam:equal(?x, ?v)", dp_predicates=["fam:equal"], prefixes=self.PREFIXES)
+        self.assertIsInstance(atom, DataPropertyAtom)
+        # Unprefixed and swrlb:-prefixed built-ins are still built-ins.
+        self.assertIsInstance(Atom.from_string("equal(?x, ?y)"), BuiltInAtom)
+        self.assertIsInstance(Atom.from_string("swrlb:equal(?x, ?y)"), BuiltInAtom)
+
+    def test_typed_literal_with_custom_prefixed_datatype_round_trips(self):
+        my_type = OWLDatatype(self.NS + "myType")
+        rule = Rule([DataPropertyAtom(OWLDataProperty(self.NS + "age"), IVariable(self.NS + "x"),
+                                      OWLLiteral("5", type_=my_type))],
+                    [ClassAtom(OWLClass(self.NS + "A"), IVariable(self.NS + "x"))])
+        rendered = rule.to_string(self.PREFIXES)
+        self.assertIn("^^fam:myType", rendered)
+        parsed = Rule.from_string(rendered, dp_predicates=["fam:age"], prefixes=self.PREFIXES)
+        self.assertEqual(parsed, rule)
+        self.assertEqual(parsed.body[0].argument2.get_datatype(), my_type)
+
+    def test_xsd_bound_to_another_prefix_round_trips(self):
+        prefixes = {"fam": self.NS, "x": self.XSD}
+        rule = Rule([DataPropertyAtom(OWLDataProperty(self.NS + "age"), IVariable(self.NS + "x"), OWLLiteral(5))],
+                    [ClassAtom(OWLClass(self.NS + "A"), IVariable(self.NS + "x"))])
+        rendered = rule.to_string(prefixes)
+        self.assertIn("^^x:integer", rendered)
+        self.assertEqual(Rule.from_string(rendered, dp_predicates=["fam:age"], prefixes=prefixes), rule)
+
+    def test_commas_inside_angle_bracket_iris_do_not_split_arguments(self):
+        atom = Atom.from_string("<http://ex.org/p,q>(?x, <http://ex.org/i,j>)")
+        self.assertIsInstance(atom, ObjectPropertyAtom)
+        self.assertEqual(atom.prop, OWLObjectProperty("http://ex.org/p,q"))
+        self.assertEqual(atom.argument2, OWLNamedIndividual("http://ex.org/i,j"))
+        rule = Rule([atom], [ClassAtom(OWLClass("http://ex.org/C"), atom.argument2)])
+        self.assertEqual(Rule.from_string(rule.to_string()), rule)
+
+    def test_quoted_string_literal_with_comma_and_quotes_round_trips(self):
+        rule = Rule([BuiltInAtom(IRI.create(SWRLB + "stringConcat"),
+                                 [DVariable(self.NS + "z"), OWLLiteral('a, "b" -> c ^ d'), OWLLiteral("e")])],
+                    [ClassAtom(OWLClass(self.NS + "A"), IVariable(self.NS + "x"))])
+        self.assertEqual(Rule.from_string(rule.to_string(self.PREFIXES), prefixes=self.PREFIXES), rule)
+
+    def test_unknown_prefix_and_malformed_rule_raise(self):
+        with self.assertRaises(ValueError):
+            Rule.from_string("nope:A(?x) -> fam:B(?x)", prefixes=self.PREFIXES)
+        with self.assertRaises(ValueError):
+            Rule.from_string("fam:A(?x) fam:B(?x)", prefixes=self.PREFIXES)
+        with self.assertRaises(ValueError):
+            Rule.from_string("fam:A(?x) -> ", prefixes=self.PREFIXES)
+
+    def test_rule_annotations_affect_equality_and_signature_skips_variables(self):
+        from owlapy.owl_axiom import OWLAnnotation, OWLAnnotationProperty
+        atom = ClassAtom(OWLClass(self.NS + "A"), IVariable(self.NS + "x"))
+        head = ClassAtom(OWLClass(self.NS + "B"), OWLNamedIndividual(self.NS + "bob"))
+        label = OWLAnnotation(OWLAnnotationProperty("http://www.w3.org/2000/01/rdf-schema#label"), OWLLiteral("r1"))
+        plain, annotated = Rule([atom], [head]), Rule([atom], [head], annotations=[label])
+        self.assertNotEqual(plain, annotated)
+        self.assertEqual(annotated, Rule([atom], [head], annotations=[label]))
+        self.assertEqual(plain.signature(),
+                         {OWLClass(self.NS + "A"), OWLClass(self.NS + "B"), OWLNamedIndividual(self.NS + "bob")})
+
+
+class TestAnonymousPredicatesAndVariableRendering(unittest.TestCase):
+    NS = "http://example.org/fam#"
+    PREFIXES = {"fam": NS}
+
+    def setUp(self):
+        self.person = OWLClass(self.NS + "Person")
+        self.has_child = OWLObjectProperty(self.NS + "hasChild")
+        self.parent_expr = OWLObjectSomeValuesFrom(self.has_child, self.person)
+        self.adult_ages = OWLDatatypeRestriction(IntegerOWLDatatype, OWLFacetRestriction(OWLFacet.MIN_INCLUSIVE, 18))
+        self.x, self.a = IVariable(SWRL + "x"), DVariable(SWRL + "a")
+
+    def test_class_atom_accepts_class_expressions(self):
+        atom = ClassAtom(self.parent_expr, self.x)
+        self.assertEqual(atom.cls, self.parent_expr)
+        self.assertEqual(atom, ClassAtom(self.parent_expr, self.x))
+        self.assertIn("∃ hasChild.Person", str(atom))
+        self.assertIn("OWLObjectSomeValuesFrom", repr(atom))
+
+    def test_data_range_atom_accepts_data_ranges(self):
+        for data_range in (self.adult_ages, OWLDataOneOf([OWLLiteral(1), OWLLiteral(2)])):
+            atom = DataRangeAtom(data_range, self.a)
+            self.assertEqual(atom.datatype, data_range)
+            self.assertTrue(str(atom).startswith("("))
+
+    def test_anonymous_predicates_appear_in_signature(self):
+        rule = Rule([ClassAtom(self.parent_expr, self.x)], [ClassAtom(self.person, self.x)])
+        self.assertEqual(rule.signature(), {self.person, self.has_child})
+
+    def test_to_string_rejects_anonymous_predicates_clearly(self):
+        rule = Rule([ClassAtom(self.parent_expr, self.x)], [ClassAtom(self.person, self.x)])
+        with self.assertRaisesRegex(TypeError, "anonymous predicate"):
+            rule.to_string(self.PREFIXES)
+        rule = Rule([DataRangeAtom(self.adult_ages, self.a)], [ClassAtom(self.person, self.x)])
+        with self.assertRaisesRegex(TypeError, "anonymous predicate"):
+            rule.to_string(self.PREFIXES)
+
+    def test_default_namespace_variables_render_without_prefix(self):
+        rule = Rule.from_string("fam:Person(?x) ^ fam:age(?x, ?a) -> fam:Adult(?x)",
+                                dp_predicates=["fam:age"], prefixes=self.PREFIXES)
+        rendered = rule.to_string(self.PREFIXES)
+        self.assertEqual(rendered, "fam:Person(?x) ^ fam:age(?x, ?a) -> fam:Adult(?x)")
+        self.assertEqual(Rule.from_string(rendered, dp_predicates=["fam:age"], prefixes=self.PREFIXES), rule)
+        # Explicitly prefixed spelling still parses to the same variable.
+        self.assertEqual(Rule.from_string("fam:Person(?swrl:x) -> fam:Adult(?swrl:x)", prefixes=self.PREFIXES),
+                         Rule.from_string("fam:Person(?x) -> fam:Adult(?x)", prefixes=self.PREFIXES))
+
+    def test_variables_in_other_namespaces_keep_their_iri(self):
+        rule = Rule([ClassAtom(self.person, IVariable(self.NS + "x"))], [ClassAtom(self.person, IVariable(self.NS + "x"))])
+        self.assertEqual(rule.to_string(self.PREFIXES), "fam:Person(?fam:x) -> fam:Person(?fam:x)")
+        self.assertEqual(rule.to_string(), f"<{self.NS}Person>(?<{self.NS}x>) -> <{self.NS}Person>(?<{self.NS}x>)")
+        self.assertEqual(Rule.from_string(rule.to_string()), rule)

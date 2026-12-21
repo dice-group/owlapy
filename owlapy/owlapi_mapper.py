@@ -124,6 +124,7 @@ from uk.ac.manchester.cs.owl.owlapi import (
     OWL2DatatypeImpl,
     OWLAnnotationAssertionAxiomImpl,
     OWLAnnotationImpl,
+    OWLAnnotationImplNotAnnotated,
     OWLAnnotationPropertyDomainAxiomImpl,
     OWLAnnotationPropertyImpl,
     OWLAnnotationPropertyRangeAxiomImpl,
@@ -627,8 +628,11 @@ class OWLAPIMapper:
     def _(self, e: OWLAnnotation):
         return OWLAnnotationImpl(self.map_(e.get_property()), self.map_(e.get_value()), Stream.empty())
 
-    @map_.register
-    def _(self, e: OWLAnnotationImpl):
+    # The OWL/XML parser builds SWRL rule annotations as the base OWLAnnotationImplNotAnnotated,
+    # which singledispatch cannot resolve through JPype's Java class hierarchy on its own.
+    @map_.register(OWLAnnotationImpl)
+    @map_.register(OWLAnnotationImplNotAnnotated)
+    def _(self, e):
         return OWLAnnotation(self.map_(e.getProperty()), self.map_(e.getValue()))
 
     @map_.register
