@@ -34,6 +34,7 @@ from ..owl_datatype import OWLDatatype
 from ..owl_literal import OWLLiteral
 from ..owl_object import OWLEntity, OWLObject
 from ..owl_property import OWLDataProperty, OWLObjectInverseOf, OWLObjectProperty
+from ..swrl import BuiltInAtom, ClassAtom, DataPropertyAtom, DataRangeAtom, DifferentFromAtom, ObjectPropertyAtom, Rule, SameAsAtom, Variable
 
 
 class SignatureExtractor:
@@ -225,6 +226,27 @@ class SignatureExtractor:
     @get_signature.register
     def _(self, o: OWLDatatypeDefinitionAxiom) -> Set[OWLEntity]:
         return self.get_signature(o.get_datatype()) | self.get_signature(o.get_datarange())
+
+    @get_signature.register
+    def _(self, o: Rule) -> Set[OWLEntity]:
+        result: Set[OWLEntity] = set()
+        for atom in (*o.body, *o.head):
+            if isinstance(atom, ClassAtom):
+                operands = (atom.cls, atom.argument1)
+            elif isinstance(atom, (ObjectPropertyAtom, DataPropertyAtom)):
+                operands = (atom.prop, atom.argument1, atom.argument2)
+            elif isinstance(atom, DataRangeAtom):
+                operands = (atom.datatype, atom.argument1)
+            elif isinstance(atom, (SameAsAtom, DifferentFromAtom)):
+                operands = (atom.argument1, atom.argument2)
+            elif isinstance(atom, BuiltInAtom):
+                operands = atom.arguments
+            else:
+                continue
+            for operand in operands:
+                if not isinstance(operand, Variable):
+                    result |= self.get_signature(operand)
+        return result
 
     @get_signature.register
     def _(self, o: OWLAnnotationAssertionAxiom) -> Set[OWLEntity]:

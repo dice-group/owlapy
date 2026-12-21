@@ -72,7 +72,12 @@ from owlapy.owl_axiom import (
     OWLSymmetricObjectPropertyAxiom,
     OWLTransitiveObjectPropertyAxiom,
 )
-from owlapy.owl_data_ranges import OWLDataComplementOf, OWLDataIntersectionOf, OWLDataUnionOf, OWLNaryDataRange
+from owlapy.owl_data_ranges import (
+    OWLDataComplementOf,
+    OWLDataIntersectionOf,
+    OWLDataUnionOf,
+    OWLNaryDataRange,
+)
 from owlapy.owl_datatype import OWLDatatype
 from owlapy.owl_individual import OWLAnonymousIndividual, OWLNamedIndividual
 from owlapy.owl_literal import (
@@ -97,12 +102,32 @@ from owlapy.owl_literal import (
 from owlapy.owl_ontology import OWLOntologyID
 from owlapy.owl_property import OWLDataProperty, OWLObjectInverseOf, OWLObjectProperty
 from owlapy.static_funcs import startJVM
+from owlapy.swrl import (
+    BuiltInAtom,
+    ClassAtom,
+    DataPropertyAtom,
+    DataRangeAtom,
+    DifferentFromAtom,
+    DVariable,
+    IVariable,
+    ObjectPropertyAtom,
+    Rule,
+    SameAsAtom,
+)
 from owlapy.vocab import OWLFacet
 
 if not jpype.isJVMStarted():
     startJVM()
-from java.util import ArrayList, Collections, HashSet, LinkedHashSet, List, Optional, Set
+from java.util import (
+    ArrayList,
+    HashSet,
+    LinkedHashSet,
+    List,
+    Optional,
+    Set,
+)
 from java.util.stream import Stream
+from org.semanticweb.owlapi.apibinding import OWLManager
 from org.semanticweb.owlapi.model import IRI as owlapi_IRI
 from org.semanticweb.owlapi.model import NodeID as owlapi_NodeID
 from org.semanticweb.owlapi.model import OWLOntologyID as owlapi_OWLOntologyID
@@ -111,6 +136,7 @@ from uk.ac.manchester.cs.owl.owlapi import (
     OWL2DatatypeImpl,
     OWLAnnotationAssertionAxiomImpl,
     OWLAnnotationImpl,
+    OWLAnnotationImplNotAnnotated,
     OWLAnnotationPropertyDomainAxiomImpl,
     OWLAnnotationPropertyImpl,
     OWLAnnotationPropertyRangeAxiomImpl,
@@ -187,6 +213,17 @@ from uk.ac.manchester.cs.owl.owlapi import (
     OWLSubPropertyChainAxiomImpl,
     OWLSymmetricObjectPropertyAxiomImpl,
     OWLTransitiveObjectPropertyAxiomImpl,
+    SWRLBuiltInAtomImpl,
+    SWRLClassAtomImpl,
+    SWRLDataPropertyAtomImpl,
+    SWRLDataRangeAtomImpl,
+    SWRLDifferentIndividualsAtomImpl,
+    SWRLIndividualArgumentImpl,
+    SWRLLiteralArgumentImpl,
+    SWRLObjectPropertyAtomImpl,
+    SWRLRuleImpl,
+    SWRLSameIndividualAtomImpl,
+    SWRLVariableImpl,
 )
 
 
@@ -204,11 +241,35 @@ def init(the_class):
 # Integer-valued XSD types without a dedicated owlapy constant are represented by a plain OWLDatatype.
 _XSD_OTHER_INTEGER_TYPES = tuple(
     OWLDatatype(IRI(namespaces.XSD, name))
-    for name in ("short", "byte", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte"))
-_XSD_INTEGER_TYPES = (IntegerOWLDatatype, IntOWLDatatype, LongOWLDatatype, PositiveIntegerOWLDatatype, NegativeIntegerOWLDatatype,
-                      NonPositiveIntegerOWLDatatype, NonNegativeIntegerOWLDatatype) + _XSD_OTHER_INTEGER_TYPES
+    for name in (
+        "short",
+        "byte",
+        "unsignedLong",
+        "unsignedInt",
+        "unsignedShort",
+        "unsignedByte",
+    )
+)
+_XSD_INTEGER_TYPES = (
+    IntegerOWLDatatype,
+    IntOWLDatatype,
+    LongOWLDatatype,
+    PositiveIntegerOWLDatatype,
+    NegativeIntegerOWLDatatype,
+    NonPositiveIntegerOWLDatatype,
+    NonNegativeIntegerOWLDatatype,
+) + _XSD_OTHER_INTEGER_TYPES
 # Full datatype IRI -> OWLDatatype, used to map OWLAPI literals back to typed owlapy literals.
-_XSD_NUMERIC_TYPES = {t.str: t for t in (*_XSD_INTEGER_TYPES, FloatOWLDatatype, DoubleOWLDatatype, DecimalOWLDatatype)}
+_XSD_NUMERIC_TYPES = {
+    t.str: t
+    for t in (
+        *_XSD_INTEGER_TYPES,
+        FloatOWLDatatype,
+        DoubleOWLDatatype,
+        DecimalOWLDatatype,
+    )
+}
+
 
 def _lexical_form(literal: OWLLiteral) -> str:
     """Lexical form of a literal as XSD defines it (ISO 8601 for date/time values)."""
@@ -223,7 +284,7 @@ def _lexical_form(literal: OWLLiteral) -> str:
     return literal.get_literal()
 
 
-_SO = TypeVar('_SO', bound='SyncOntology')  # noqa: F821
+_SO = TypeVar("_SO", bound="SyncOntology")  # noqa: F821
 
 
 class OWLAPIMapper:
@@ -231,7 +292,7 @@ class OWLAPIMapper:
 
     @singledispatchmethod
     def map_(self, e):
-        """ (owlapy <--> owlapi) entity mapping.
+        """(owlapy <--> owlapi) entity mapping.
 
         Args:
             e: OWL entity/expression.
@@ -240,6 +301,170 @@ class OWLAPIMapper:
             return self.map_(list(e))
 
         raise NotImplementedError(f"Not implemented type: {e}")
+
+    @staticmethod
+    def _swrl_data_factory():
+        return OWLManager.getOWLDataFactory()
+
+    def _map_swrl_individual_argument(self, argument):
+        if isinstance(argument, IVariable):
+            return self.map_(argument)
+        return self._swrl_data_factory().getSWRLIndividualArgument(self.map_(argument))
+
+    def _map_swrl_data_argument(self, argument):
+        if isinstance(argument, DVariable):
+            return self.map_(argument)
+        return self._swrl_data_factory().getSWRLLiteralArgument(self.map_(argument))
+
+    @map_.register(IVariable)
+    @map_.register(DVariable)
+    def _(self, e):
+        return self._swrl_data_factory().getSWRLVariable(self.map_(e.iri))
+
+    @map_.register
+    def _(self, e: Rule):
+        factory = self._swrl_data_factory()
+        return factory.getSWRLRule(
+            self.map_(e.body), self.map_(e.head), self.map_(e.annotations() or [])
+        )
+
+    @map_.register
+    def _(self, e: ClassAtom):
+        return self._swrl_data_factory().getSWRLClassAtom(
+            self.map_(e.cls), self._map_swrl_individual_argument(e.argument1)
+        )
+
+    @map_.register
+    def _(self, e: ObjectPropertyAtom):
+        return self._swrl_data_factory().getSWRLObjectPropertyAtom(
+            self.map_(e.prop),
+            self._map_swrl_individual_argument(e.argument1),
+            self._map_swrl_individual_argument(e.argument2),
+        )
+
+    @map_.register
+    def _(self, e: DataPropertyAtom):
+        return self._swrl_data_factory().getSWRLDataPropertyAtom(
+            self.map_(e.prop),
+            self._map_swrl_individual_argument(e.argument1),
+            self._map_swrl_data_argument(e.argument2),
+        )
+
+    @map_.register
+    def _(self, e: DataRangeAtom):
+        return self._swrl_data_factory().getSWRLDataRangeAtom(
+            self.map_(e.datatype), self._map_swrl_data_argument(e.argument1)
+        )
+
+    @map_.register
+    def _(self, e: BuiltInAtom):
+        arguments = ArrayList()
+        for argument in e.arguments:
+            arguments.add(self._map_swrl_data_argument(argument))
+        return self._swrl_data_factory().getSWRLBuiltInAtom(
+            self.map_(e.predicate), arguments
+        )
+
+    @map_.register
+    def _(self, e: SameAsAtom):
+        return self._swrl_data_factory().getSWRLSameIndividualAtom(
+            self._map_swrl_individual_argument(e.argument1),
+            self._map_swrl_individual_argument(e.argument2),
+        )
+
+    @map_.register
+    def _(self, e: DifferentFromAtom):
+        return self._swrl_data_factory().getSWRLDifferentIndividualsAtom(
+            self._map_swrl_individual_argument(e.argument1),
+            self._map_swrl_individual_argument(e.argument2),
+        )
+
+    def _map_swrl_individual_argument_back(self, argument):
+        if isinstance(argument, SWRLVariableImpl):
+            return IVariable(self.map_(argument.getIRI()))
+        if isinstance(argument, SWRLIndividualArgumentImpl):
+            return self.map_(argument.getIndividual())
+        raise TypeError(f"Unsupported OWLAPI SWRL individual argument: {argument}")
+
+    def _map_swrl_data_argument_back(self, argument):
+        if isinstance(argument, SWRLVariableImpl):
+            return DVariable(self.map_(argument.getIRI()))
+        if isinstance(argument, SWRLLiteralArgumentImpl):
+            return self.map_(argument.getLiteral())
+        raise TypeError(f"Unsupported OWLAPI SWRL data argument: {argument}")
+
+    @map_.register(SWRLVariableImpl)
+    def _(self, e):
+        # A standalone OWLAPI variable carries no individual/data distinction;
+        # atom-specific converters above choose the appropriate owlapy subtype.
+        return IVariable(self.map_(e.getIRI()))
+
+    @map_.register(SWRLIndividualArgumentImpl)
+    def _(self, e):
+        return self.map_(e.getIndividual())
+
+    @map_.register(SWRLLiteralArgumentImpl)
+    def _(self, e):
+        return self.map_(e.getLiteral())
+
+    @map_.register(SWRLRuleImpl)
+    def _(self, e):
+        return Rule(
+            [self.map_(atom) for atom in e.bodyList()],
+            [self.map_(atom) for atom in e.headList()],
+            self.map_(e.annotationsAsList()),
+        )
+
+    @map_.register(SWRLClassAtomImpl)
+    def _(self, e):
+        return ClassAtom(
+            self.map_(e.getPredicate()),
+            self._map_swrl_individual_argument_back(e.getArgument()),
+        )
+
+    @map_.register(SWRLObjectPropertyAtomImpl)
+    def _(self, e):
+        return ObjectPropertyAtom(
+            self.map_(e.getPredicate()),
+            self._map_swrl_individual_argument_back(e.getFirstArgument()),
+            self._map_swrl_individual_argument_back(e.getSecondArgument()),
+        )
+
+    @map_.register(SWRLDataPropertyAtomImpl)
+    def _(self, e):
+        return DataPropertyAtom(
+            self.map_(e.getPredicate()),
+            self._map_swrl_individual_argument_back(e.getFirstArgument()),
+            self._map_swrl_data_argument_back(e.getSecondArgument()),
+        )
+
+    @map_.register(SWRLDataRangeAtomImpl)
+    def _(self, e):
+        return DataRangeAtom(
+            self.map_(e.getPredicate()),
+            self._map_swrl_data_argument_back(e.getArgument()),
+        )
+
+    @map_.register(SWRLBuiltInAtomImpl)
+    def _(self, e):
+        return BuiltInAtom(
+            self.map_(e.getPredicate()),
+            [self._map_swrl_data_argument_back(arg) for arg in e.getArguments()],
+        )
+
+    @map_.register(SWRLSameIndividualAtomImpl)
+    def _(self, e):
+        return SameAsAtom(
+            self._map_swrl_individual_argument_back(e.getFirstArgument()),
+            self._map_swrl_individual_argument_back(e.getSecondArgument()),
+        )
+
+    @map_.register(SWRLDifferentIndividualsAtomImpl)
+    def _(self, e):
+        return DifferentFromAtom(
+            self._map_swrl_individual_argument_back(e.getFirstArgument()),
+            self._map_swrl_individual_argument_back(e.getSecondArgument()),
+        )
 
     @map_.register
     def _(self, e: IRI):
@@ -294,7 +519,9 @@ class OWLAPIMapper:
     @map_.register(OWLDataMaxCardinality)
     @map_.register(OWLDataExactCardinality)
     def _(self, e):
-        return init(e)(self.map_(e.get_property()), e.get_cardinality(), self.map_(e.get_filler()))
+        return init(e)(
+            self.map_(e.get_property()), e.get_cardinality(), self.map_(e.get_filler())
+        )
 
     @map_.register(OWLObjectMinCardinalityImpl)
     @map_.register(OWLObjectMaxCardinalityImpl)
@@ -303,7 +530,9 @@ class OWLAPIMapper:
     @map_.register(OWLDataMaxCardinalityImpl)
     @map_.register(OWLDataExactCardinalityImpl)
     def _(self, e):
-        return init(e)(e.getCardinality(), self.map_(e.getProperty()), self.map_(e.getFiller()))
+        return init(e)(
+            e.getCardinality(), self.map_(e.getProperty()), self.map_(e.getFiller())
+        )
 
     @map_.register(OWLObjectHasSelf)
     def _(self, e):
@@ -386,11 +615,17 @@ class OWLAPIMapper:
             elif datatype_iri == BooleanOWLDatatype.str:
                 return OWLLiteral(literal_val.strip().lower() in ("true", "1"))
             elif datatype_iri == DateOWLDatatype.str:
-                return OWLLiteral(date.fromisoformat(literal_val), type_=DateOWLDatatype)
+                return OWLLiteral(
+                    date.fromisoformat(literal_val), type_=DateOWLDatatype
+                )
             elif datatype_iri == DateTimeOWLDatatype.str:
-                return OWLLiteral(datetime.fromisoformat(literal_val), type_=DateTimeOWLDatatype)
+                return OWLLiteral(
+                    datetime.fromisoformat(literal_val), type_=DateTimeOWLDatatype
+                )
             elif datatype_iri == TimeOWLDatatype.str:
-                return OWLLiteral(time.fromisoformat(literal_val), type_=TimeOWLDatatype)
+                return OWLLiteral(
+                    time.fromisoformat(literal_val), type_=TimeOWLDatatype
+                )
         except (ValueError, ArithmeticError):
             pass  # lexical form not representable by the Python type: keep it verbatim below
         if datatype_iri == StringOWLDatatype.str:
@@ -453,103 +688,157 @@ class OWLAPIMapper:
 
     @map_.register(OWLFacetRestriction)
     def _(self, e):
-        return OWLFacetRestrictionImpl(self.map_(e.get_facet()), self.map_(e.get_facet_value()))
+        return OWLFacetRestrictionImpl(
+            self.map_(e.get_facet()), self.map_(e.get_facet_value())
+        )
 
     @map_.register(OWLFacetRestrictionImpl)
     def _(self, e):
-        return OWLFacetRestriction(self.map_(e.getFacet()), self.map_(e.getFacetValue()))
+        return OWLFacetRestriction(
+            self.map_(e.getFacet()), self.map_(e.getFacetValue())
+        )
 
     @map_.register(OWLDatatypeRestriction)
     def _(self, e):
-        return OWLDatatypeRestrictionImpl(self.map_(e.get_datatype()), self.map_(e.get_facet_restrictions()))
+        return OWLDatatypeRestrictionImpl(
+            self.map_(e.get_datatype()), self.map_(e.get_facet_restrictions())
+        )
 
     @map_.register(OWLDatatypeRestrictionImpl)
     def _(self, e):
-        return OWLDatatypeRestriction(self.map_(e.getDatatype()), self.map_(e.facetRestrictionsAsList()))
+        return OWLDatatypeRestriction(
+            self.map_(e.getDatatype()), self.map_(e.facetRestrictionsAsList())
+        )
 
     @map_.register
     def _(self, e: OWLAnnotation):
-        return OWLAnnotationImpl(self.map_(e.get_property()), self.map_(e.get_value()), Stream.empty())
+        return OWLAnnotationImpl(
+            self.map_(e.get_property()), self.map_(e.get_value()), Stream.empty()
+        )
 
-    @map_.register
-    def _(self, e: OWLAnnotationImpl):
+    # The OWL/XML parser builds SWRL rule annotations as the base OWLAnnotationImplNotAnnotated,
+    # which singledispatch cannot resolve through JPype's Java class hierarchy on its own.
+    @map_.register(OWLAnnotationImpl)
+    @map_.register(OWLAnnotationImplNotAnnotated)
+    def _(self, e):
         return OWLAnnotation(self.map_(e.getProperty()), self.map_(e.getValue()))
 
     @map_.register
     def _(self, e: OWLAnnotationAssertionAxiom):
-        return OWLAnnotationAssertionAxiomImpl(self.map_(e.get_subject()), self.map_(e.get_property()),
-                                               self.map_(e.get_value()), self.map_(e.annotations()))
+        return OWLAnnotationAssertionAxiomImpl(
+            self.map_(e.get_subject()),
+            self.map_(e.get_property()),
+            self.map_(e.get_value()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register
     def _(self, e: OWLAnnotationAssertionAxiomImpl):
-        return OWLAnnotationAssertionAxiom(self.map_(e.getSubject()),
-                                           OWLAnnotation(self.map_(e.getProperty()), self.map_(e.getValue())),
-                                           self.map_(e.annotationsAsList()))
+        return OWLAnnotationAssertionAxiom(
+            self.map_(e.getSubject()),
+            OWLAnnotation(self.map_(e.getProperty()), self.map_(e.getValue())),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLDeclarationAxiom)
     def _(self, e):
-        return OWLDeclarationAxiomImpl(self.map_(e.get_entity()), self.map_(e.annotations()))
+        return OWLDeclarationAxiomImpl(
+            self.map_(e.get_entity()), self.map_(e.annotations())
+        )
 
     @map_.register(OWLDeclarationAxiomImpl)
     def _(self, e):
-        return OWLDeclarationAxiom(self.map_(e.getEntity()), self.map_(e.annotationsAsList()))
+        return OWLDeclarationAxiom(
+            self.map_(e.getEntity()), self.map_(e.annotationsAsList())
+        )
 
     @map_.register
     def _(self, e: OWLClassAssertionAxiom):
-        return OWLClassAssertionAxiomImpl(self.map_(e.get_individual()), self.map_(e.get_class_expression()),
-                                          self.map_(e.annotations()))
+        return OWLClassAssertionAxiomImpl(
+            self.map_(e.get_individual()),
+            self.map_(e.get_class_expression()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLClassAssertionAxiomImpl)
     def _(self, e):
-        return OWLClassAssertionAxiom(self.map_(e.getIndividual()), self.map_(e.getClassExpression()),
-                                      self.map_(e.annotationsAsList()))
+        return OWLClassAssertionAxiom(
+            self.map_(e.getIndividual()),
+            self.map_(e.getClassExpression()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLObjectPropertyAssertionAxiom)
     @map_.register(OWLDataPropertyAssertionAxiom)
     @map_.register(OWLNegativeDataPropertyAssertionAxiom)
     @map_.register(OWLNegativeObjectPropertyAssertionAxiom)
     def _(self, e):
-        return init(e)(self.map_(e.get_subject()), self.map_(e.get_property()), self.map_(e.get_object()),
-                       self.map_(e.annotations()))
+        return init(e)(
+            self.map_(e.get_subject()),
+            self.map_(e.get_property()),
+            self.map_(e.get_object()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLObjectPropertyAssertionAxiomImpl)
     @map_.register(OWLDataPropertyAssertionAxiomImpl)
     @map_.register(OWLNegativeDataPropertyAssertionAxiomImpl)
     @map_.register(OWLNegativeObjectPropertyAssertionAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getSubject()), self.map_(e.getProperty()), self.map_(e.getObject()),
-                       self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getSubject()),
+            self.map_(e.getProperty()),
+            self.map_(e.getObject()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLObjectPropertyDomainAxiom)
     @map_.register(OWLDataPropertyDomainAxiom)
     @map_.register(OWLAnnotationPropertyDomainAxiom)
     def _(self, e):
-        return init(e)(self.map_(e.get_property()), self.map_(e.get_domain()), self.map_(e.annotations()))
+        return init(e)(
+            self.map_(e.get_property()),
+            self.map_(e.get_domain()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLObjectPropertyDomainAxiomImpl)
     @map_.register(OWLDataPropertyDomainAxiomImpl)
     @map_.register(OWLAnnotationPropertyDomainAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getProperty()), self.map_(e.getDomain()), self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getProperty()),
+            self.map_(e.getDomain()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLObjectPropertyRangeAxiom)
     @map_.register(OWLDataPropertyRangeAxiom)
     @map_.register(OWLAnnotationPropertyRangeAxiom)
     def _(self, e):
-        return init(e)(self.map_(e.get_property()), self.map_(e.get_range()), self.map_(e.annotations()))
+        return init(e)(
+            self.map_(e.get_property()),
+            self.map_(e.get_range()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLObjectPropertyRangeAxiomImpl)
     @map_.register(OWLDataPropertyRangeAxiomImpl)
     @map_.register(OWLAnnotationPropertyRangeAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getProperty()), self.map_(e.getRange()), self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getProperty()),
+            self.map_(e.getRange()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLSubPropertyChainAxiom)
     def _(self, e):
         return init(e)(
             self.map_(e.get_property_chain()),
             self.map_(e.get_super_property()),
-            self.map_(e.annotations()))
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLSubPropertyChainAxiomImpl)
     def _(self, e):
@@ -557,7 +846,8 @@ class OWLAPIMapper:
         return init(e)(
             tuple(property_chain_list),
             self.map_(e.getSuperProperty()),
-            self.map_(e.annotationsAsList()))
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLEquivalentDataPropertiesAxiom)
     @map_.register(OWLEquivalentObjectPropertiesAxiom)
@@ -568,7 +858,9 @@ class OWLAPIMapper:
     @map_.register(OWLEquivalentDataPropertiesAxiomImpl)
     @map_.register(OWLEquivalentObjectPropertiesAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getOperandsAsList()), self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getOperandsAsList()), self.map_(e.annotationsAsList())
+        )
 
     @map_.register(OWLEquivalentClassesAxiom)
     @map_.register(OWLDisjointClassesAxiom)
@@ -584,40 +876,61 @@ class OWLAPIMapper:
     @map_.register(OWLDisjointDataPropertiesAxiomImpl)
     @map_.register(OWLDisjointObjectPropertiesAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getOperandsAsList()), self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getOperandsAsList()), self.map_(e.annotationsAsList())
+        )
 
     @map_.register
     def _(self, e: OWLHasKeyAxiom):
-        return OWLHasKeyAxiomImpl(self.map_(e.get_class_expression()), self.map_(e.get_property_expressions()),
-                                  self.map_(e.annotations()))
+        return OWLHasKeyAxiomImpl(
+            self.map_(e.get_class_expression()),
+            self.map_(e.get_property_expressions()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLHasKeyAxiomImpl)
     def _(self, e):
-        return OWLHasKeyAxiom(self.map_(e.getClassExpression()), self.map_(e.getOperandsAsList()),
-                              self.map_(e.annotationsAsList()))
+        return OWLHasKeyAxiom(
+            self.map_(e.getClassExpression()),
+            self.map_(e.getOperandsAsList()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register
     def _(self, e: OWLSubClassOfAxiom):
-        return OWLSubClassOfAxiomImpl(self.map_(e.get_sub_class()), self.map_(e.get_super_class()),
-                                      self.map_(e.annotations()))
+        return OWLSubClassOfAxiomImpl(
+            self.map_(e.get_sub_class()),
+            self.map_(e.get_super_class()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLSubClassOfAxiomImpl)
     def _(self, e):
-        return OWLSubClassOfAxiom(self.map_(e.getSubClass()), self.map_(e.getSuperClass()),
-                                  self.map_(e.annotationsAsList()))
+        return OWLSubClassOfAxiom(
+            self.map_(e.getSubClass()),
+            self.map_(e.getSuperClass()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLSubDataPropertyOfAxiom)
     @map_.register(OWLSubObjectPropertyOfAxiom)
     @map_.register(OWLSubAnnotationPropertyOfAxiom)
     def _(self, e):
-        return init(e)(self.map_(e.get_sub_property()), self.map_(e.get_super_property()), self.map_(e.annotations()))
+        return init(e)(
+            self.map_(e.get_sub_property()),
+            self.map_(e.get_super_property()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLSubDataPropertyOfAxiomImpl)
     @map_.register(OWLSubObjectPropertyOfAxiomImpl)
     @map_.register(OWLSubAnnotationPropertyOfAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getSubProperty()), self.map_(e.getSuperProperty()),
-                       self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getSubProperty()),
+            self.map_(e.getSuperProperty()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLAsymmetricObjectPropertyAxiom)
     @map_.register(OWLFunctionalDataPropertyAxiom)
@@ -643,13 +956,19 @@ class OWLAPIMapper:
 
     @map_.register(OWLDatatypeDefinitionAxiom)
     def _(self, e):
-        return OWLDatatypeDefinitionAxiomImpl(self.map_(e.get_datatype()), self.map_(e.get_datarange()),
-                                              self.map_(e.annotations()))
+        return OWLDatatypeDefinitionAxiomImpl(
+            self.map_(e.get_datatype()),
+            self.map_(e.get_datarange()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLDatatypeDefinitionAxiomImpl)
     def _(self, e):
-        return OWLDatatypeDefinitionAxiom(self.map_(e.getDatatype()), self.map_(e.getDataRange()),
-                                          self.map_(e.annotationsAsList()))
+        return OWLDatatypeDefinitionAxiom(
+            self.map_(e.getDatatype()),
+            self.map_(e.getDataRange()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLDifferentIndividualsAxiom)
     @map_.register(OWLSameIndividualAxiom)
@@ -659,27 +978,41 @@ class OWLAPIMapper:
     @map_.register(OWLDifferentIndividualsAxiomImpl)
     @map_.register(OWLSameIndividualAxiomImpl)
     def _(self, e):
-        return init(e)(self.map_(e.getIndividualsAsList()), self.map_(e.annotationsAsList()))
+        return init(e)(
+            self.map_(e.getIndividualsAsList()), self.map_(e.annotationsAsList())
+        )
 
     @map_.register(OWLDisjointUnionAxiom)
     def _(self, e):
-        return OWLDisjointUnionAxiomImpl(self.map_(e.get_owl_class()), self.map_(e.get_class_expressions()).stream(),
-                                         self.map_(e.annotations()))
+        return OWLDisjointUnionAxiomImpl(
+            self.map_(e.get_owl_class()),
+            self.map_(e.get_class_expressions()).stream(),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLDisjointUnionAxiomImpl)
     def _(self, e):
-        return OWLDisjointUnionAxiom(self.map_(e.getOWLClass()), self.map_(e.getOperandsAsList()),
-                                     self.map_(e.annotationsAsList()))
+        return OWLDisjointUnionAxiom(
+            self.map_(e.getOWLClass()),
+            self.map_(e.getOperandsAsList()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLInverseObjectPropertiesAxiom)
     def _(self, e):
-        return OWLInverseObjectPropertiesAxiomImpl(self.map_(e.get_first_property()),
-                                                   self.map_(e.get_second_property()), self.map_(e.annotations()))
+        return OWLInverseObjectPropertiesAxiomImpl(
+            self.map_(e.get_first_property()),
+            self.map_(e.get_second_property()),
+            self.map_(e.annotations()),
+        )
 
     @map_.register(OWLInverseObjectPropertiesAxiomImpl)
     def _(self, e):
-        return OWLInverseObjectPropertiesAxiom(self.map_(e.getFirstProperty()), self.map_(e.getSecondProperty()),
-                                               self.map_(e.annotationsAsList()))
+        return OWLInverseObjectPropertiesAxiom(
+            self.map_(e.getFirstProperty()),
+            self.map_(e.getSecondProperty()),
+            self.map_(e.annotationsAsList()),
+        )
 
     @map_.register(OWLOntologyID)
     def _(self, e):
@@ -695,7 +1028,9 @@ class OWLAPIMapper:
 
     @map_.register(owlapi_OWLOntologyID)
     def _(self, e):
-        return OWLOntologyID(self.map_(e.getOntologyIRI()), self.map_(e.getVersionIRI()))
+        return OWLOntologyID(
+            self.map_(e.getOntologyIRI()), self.map_(e.getVersionIRI())
+        )
 
     @map_.register(Optional)
     def _(self, e):
@@ -715,8 +1050,6 @@ class OWLAPIMapper:
         if e and len(casted_list) > 0:
             for obj in list(e):
                 python_list.append(self.map_(obj))
-            # reverse to have the same order as the mapped iterable object
-            python_list.reverse()
         return python_list
 
     @map_.register(list)
@@ -728,8 +1061,6 @@ class OWLAPIMapper:
         if e is not None and len(e) > 0:
             for item in e:
                 java_list.add(self.map_(item))
-            # reverse to have the same order as the mapped iterable object
-            Collections.reverse(java_list)
         return java_list
 
     @map_.register(Stream)
