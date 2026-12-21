@@ -91,8 +91,8 @@ Java-based reasoner with complete OWL 2 DL support. Requires JVM lifecycle manag
 
 ### Available Reasoners
 
-- **HermiT** - Complete, handles complex DL, supports SWRL
-- **Pellet** - Complete, good performance, supports SWRL
+- **HermiT** - Complete, handles complex DL; SWRL rule reasoning is integration-tested
+- **Pellet** - Complete, good performance; SWRL support depends on the selected backend
 - **JFact** - Complete, fast for large TBoxes
 - **ELK** - Incomplete (EL profile only), very fast
 - **Openllet** - Fork of Pellet, actively maintained
@@ -207,8 +207,8 @@ reasoner = SyncReasoner(onto, "HermiT")
 # For better performance with large ontologies
 reasoner = SyncReasoner(onto, "JFact")
 
-# For SWRL rule support
-reasoner = SyncReasoner(onto, "Pellet")
+# For the tested SWRL rule path
+reasoner = SyncReasoner(onto, "HermiT")  # Openllet is also covered by SWRL integration tests
 
 # For very large EL ontologies (incomplete)
 reasoner = SyncReasoner(onto, "ELK")

@@ -774,33 +774,47 @@ iri = IRI("http://example.com/onto#", "Person")
 ## SWRL (Semantic Web Rule Language)
 
 ```python
-from owlapy.swrl import (
-    Rule,
-    ClassAtom,
-    ObjectPropertyAtom,
-    DataPropertyAtom,
-    IVariable,
-    DVariable
-)
+from owlapy.class_expression import OWLClass
+from owlapy.iri import IRI
+from owlapy.owl_axiom import OWLClassAssertionAxiom
+from owlapy.owl_individual import OWLNamedIndividual
+from owlapy.owl_ontology import SyncOntology
+from owlapy.owl_reasoner import SyncReasoner
+from owlapy.swrl import ClassAtom, IVariable, Rule
+
+ns = "http://example.org/family#"
+person = OWLClass(ns + "Person")
+adult = OWLClass(ns + "Adult")
+alice = OWLNamedIndividual(ns + "alice")
+x = IVariable(IRI.create(ns, "rule-x"))
+
+onto = SyncOntology(ns + "ontology", load=False)
+onto.add_axiom([
+    OWLClassAssertionAxiom(alice, person),
+    Rule([ClassAtom(person, x)], [ClassAtom(adult, x)]),
+])
+with SyncReasoner(onto, reasoner="HermiT") as reasoner:
+    assert set(reasoner.instances(adult)) == {alice}
+
+rules = list(onto.get_swrl_rules())
 ```
 
-### Rule Construction
+`Rule` is an `OWLLogicalAxiom` and can be added to `SyncOntology`; SWRL rules are retrieved with
+`get_swrl_rules()` rather than `get_tbox_axioms()`. OWLAPI-backed mapping is provided by `OWLAPIMapper`.
+Rules can also be parsed with a prefix map:
 
 ```python
-# hasParent(?x, ?y) ∧ Male(?y) → hasFather(?x, ?y)
-x = IVariable(IRI.create("urn:swrl:var#x"))
-y = IVariable(IRI.create("urn:swrl:var#y"))
+from owlapy.swrl import Rule
 
-rule = Rule(
-    body=[
-        ObjectPropertyAtom(has_parent, x, y),
-        ClassAtom(male, y)
-    ],
-    head=[
-        ObjectPropertyAtom(has_father, x, y)
-    ]
+rule = Rule.from_string(
+    "fam:People(?p) -> schema:Person(?p)",
+    prefixes={"fam": "http://example.org/family#", "schema": "https://schema.org/"},
 )
 ```
+
+`ClassAtom` accepts any class expression and `DataRangeAtom` any data range (e.g. `ClassAtom(OWLObjectSomeValuesFrom(has_child, person), x)`),
+as OWLAPI and Protégé allow. Such rules can be added, saved, reloaded and reasoned over, but SWRL rule syntax has no
+spelling for an anonymous predicate, so `rule.to_string()` raises `TypeError` for them; `str(rule)` still displays them.
 
 ## Quick Import Reference
 
