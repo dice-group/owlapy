@@ -104,6 +104,7 @@ from owlapy.owl_literal import BooleanOWLDatatype, DateOWLDatatype, DateTimeOWLD
 from owlapy.owl_object import OWLEntity, OWLObject
 from owlapy.owl_property import OWLDataProperty, OWLDataPropertyExpression, OWLObjectInverseOf, OWLObjectProperty, OWLObjectPropertyExpression, OWLProperty, OWLPropertyExpression
 from owlapy.static_funcs import startJVM
+from owlapy.swrl import Rule
 from owlapy.vocab import OWLFacet
 
 logger = logging.getLogger(__name__)
@@ -1595,6 +1596,17 @@ class SyncOntology(AbstractOWLOntology):
             TBox axioms.
         """
         return self.mapper.map_(self.owlapi_ontology.getTBoxAxioms(self._get_imports_enum(include_imports_closure)))
+
+    def get_swrl_rules(self, include_imports_closure: bool = True) -> Iterable[Rule]:
+        """Get SWRL rules from this ontology, optionally including imported ontologies.
+
+        SWRL rules have their own OWLAPI axiom type and are not included in TBox axioms.
+        """
+        from org.semanticweb.owlapi.model import AxiomType
+
+        java_rules = self.owlapi_ontology.getAxioms(AxiomType.SWRL_RULE,
+                                                    self._get_imports_enum(include_imports_closure))
+        return self.mapper.map_(java_rules)
 
     def get_owlapi_ontology(self):
         return self.owlapi_ontology

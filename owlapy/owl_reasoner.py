@@ -2200,6 +2200,7 @@ class SyncReasoner(AbstractOWLReasoner):
         - OWLObjectPropertyRangeAxiom
         - OWLSameIndividualAxiom
         - OWLSubClassOfAxiom
+        - SWRL Rule (OWLAPI-backed reasoners only; SWRL reasoning support is reasoner-dependent)
 
         For example, some unsupported axiom types (which can still be inferred but not explained) are:
         - OWLSubObjectPropertyOfAxiom

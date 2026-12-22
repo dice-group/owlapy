@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Tests for `LRUCache` (`owlapy.utils.cache`), including regression tests that a cached function runs once per distinct key and that its hit/miss statistics and evictions match `functools.lru_cache`. `LRUCache` is now documented (class and method docstrings) and `cache_info()` returns a module-level `CacheInfo` named tuple
+
+### Fixed
+- `LRUCache`: assigning to a key that is already cached now replaces its value and marks it as most recently used, like a normal mapping. Before, `c['a'] = 1; c['a'] = 99` silently kept `1`
+### Changed
+- `RDFLibReasoner`: `data_property_values`, `equivalent_classes`, `disjoint_classes`, `same_individuals`, `different_individuals` (including `owl:AllDifferent` lists) and the cache-miss path of `sub_classes(direct=True)`/`_direct_superclasses` answer from direct rdflib graph lookups instead of one SPARQL query per call (2.5-9.4 ms each on Carcinogenesis). Results are unchanged; the sub/superclass caches and `flush()` behave as before
+### Added
+- OWLAPI-backed SWRL support: `Rule` is now a logical axiom that `SyncOntology` can add, retrieve with `get_swrl_rules()`, and serialize; `OWLAPIMapper` converts rules and their supported atoms/arguments in both directions. `Rule.from_string()` and `Atom.from_string()` resolve prefixed names using a prefix map, while `Rule.to_string()` renders a lossless mixed-prefix form. HermiT/Openllet integration tests cover rule-driven inference, and HermiT tests cover rule-containing entailment/inconsistency justifications (#331, #332)
+
+### Deprecated
+- `RDFLibReasoner`'s `infer_property_values` and `infer_data_property_values` arguments now emit a `DeprecationWarning` and will be removed in owlapy 2.0. They were stored but never read, so passing them never had an effect; `sub_properties=True` matches sub-property assertions in `instances()`. `docs/RDFLibReasoner.md` now lists the actual constructor arguments (#326)
 ### Changed
 - `IRI`, `OWLClass` and `OWLNamedIndividual` compute their hash once, on construction, instead of on every set/dict use. Instance retrieval builds sets of thousands of individuals, so 3,000 random class expressions on Carcinogenesis now take 9.8 s instead of 13.9 s with `RDFLibReasoner`. The hash values are unchanged (#325)
 - `StructuralReasoner.instances()` is faster on repeated retrieval, e.g. during concept learning (Ontolearn's EvoLearner fits about 4× faster on Mutagenesis and Carcinogenesis and 1.3–1.7× on Family and Lymphography, with identical results), and on one-off queries containing `¬C`, `∀r.C` or `≤n r.C`:
@@ -15,7 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - for subclasses and downstream code: type-specific retrieval is now registered on `StructuralReasoner._compute_instances` (a `singledispatchmethod`); `_find_instances` keeps its name and signature but is now the memoising wrapper, so register new expression types on `_compute_instances` (#301)
 
 ### Fixed
+- `OWLAPIMapper` now preserves the order of lists when mapping between owlapy and OWLAPI. Previously it reversed property chains, causing Java-backed reasoners to infer from the wrong chain; existing ontologies saved with a reversed chain may need correction. Ordering of mapped sets remains unspecified.
 - An `IRI` that went through `pickle` (e.g. when sent to a `multiprocessing` worker), and every entity or class expression containing one, no longer compared equal to the original: unpickling restored the namespace string without interning it, and `IRI.__eq__` compares namespaces by identity. Unpickling now goes through the constructor and returns the same interned `IRI` (#325)
+- SWRL follow-ups to #332: `get_swrl_rules()` no longer fails with `RuntimeError: Inconsistent hierarchy` on an annotated rule read back from a file, because the mapper now handles OWLAPI's `OWLAnnotationImplNotAnnotated`. `Rule.to_string(prefixes)` output can now be parsed back when a typed literal's datatype uses a prefix from `prefixes` (e.g. `"5"^^fam:myType`, or `xsd` bound to another name). A property whose local name is also a built-in, such as `fam:equal(?x, ?y)`, now parses as a property atom instead of raising `ValueError`. Commas inside `<IRI>` arguments no longer split them
+- SWRL rules whose class atom uses a class expression (e.g. Protégé's `(hasChild some Person)(?x)`) or whose data-range atom uses a data range such as `xsd:integer[>= 18]` no longer fail to load: `ClassAtom` now accepts any `OWLClassExpression` and `DataRangeAtom` any `OWLDataRange`. `Rule.to_string()` raises a clear `TypeError` for these, since SWRL rule syntax cannot spell anonymous predicates; `str(rule)` shows them in DL syntax. `Rule.to_string()` also prints variables in the default namespace as `?x` instead of `?swrl:x`
 
 ## [1.7.0] - 2026-11-23
 
