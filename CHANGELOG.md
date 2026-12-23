@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `LRUCache`: assigning to a key that is already cached now replaces its value and marks it as most recently used, like a normal mapping. Before, `c['a'] = 1; c['a'] = 99` silently kept `1`
+- Clearer errors for common first mistakes (#339):
+  - `RDFLibOntology` and `SyncOntology` raise `FileNotFoundError` with the path for a missing file, instead of an empty `AssertionError` and a Java exception. If the path looks like an IRI, the message mentions `load=False`
+  - `SyncOntology` accepts `os.PathLike` paths, and so does `RDFLibOntology.save()`. An `RDFLibOntology` loaded from a `Path` now equals one loaded from the same path as a string
+  - `IRI.create` (and so `OWLClass("urn:x:male")` etc.) accepts IRIs without a `/`. For a bare name like `"male"`, the `ValueError` says that a full IRI is needed and shows an example
+  - The DL and Manchester parsers check `namespace` before parsing and raise a `ValueError` if it doesn't end in `#`, `/` or `:`, even if the expression only contains full IRIs. `None` and `""` still mean no namespace
 ### Changed
 - `RDFLibReasoner`: `data_property_values`, `equivalent_classes`, `disjoint_classes`, `same_individuals`, `different_individuals` (including `owl:AllDifferent` lists) and the cache-miss path of `sub_classes(direct=True)`/`_direct_superclasses` answer from direct rdflib graph lookups instead of one SPARQL query per call (2.5-9.4 ms each on Carcinogenesis). Results are unchanged; the sub/superclass caches and `flush()` behave as before
 ### Added

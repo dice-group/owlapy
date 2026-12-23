@@ -1,4 +1,5 @@
 """OWL IRI"""
+import re
 import weakref
 from abc import ABCMeta
 from typing import Final, Union
@@ -8,6 +9,10 @@ from owlapy import namespaces
 from owlapy.namespaces import Namespaces
 
 from .owl_annotation import OWLAnnotationSubject, OWLAnnotationValue
+
+# "scheme:rest" as in RFC 3987, for IRIs without a "/" such as "urn:x:male". A backslash is not
+# allowed in an IRI, so a Windows path such as "C:\onto.owl" does not match.
+_ABSOLUTE_IRI: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:[^\\]+")
 
 
 class _WeakCached(type):
@@ -48,9 +53,7 @@ class IRI(OWLAnnotationSubject, OWLAnnotationValue, metaclass=_meta_IRI):
             raise TypeError(f"Expected 'namespace' to be an instance of str or Namespaces, got {type(namespace).__name__} instead ({namespace!r}).")
         elif not is_file_path:
             if not namespace or namespace[-1] not in ("/", ":", "#"):
-                raise ValueError("It should be a valid IRI based on /, :, and #. "
-                                  "Are you saving a file? - then set is_file_path=True "
-                                  "to overcome this assertion.")
+                raise ValueError(f"The namespace of an IRI must end in '#', '/' or ':', got {namespace!r}.")
         if not isinstance(remainder, str):
             raise TypeError(f"Expected 'remainder' to be an instance of str, got {type(remainder).__name__} instead ({remainder!r}).")
         import sys
@@ -68,6 +71,17 @@ class IRI(OWLAnnotationSubject, OWLAnnotationValue, metaclass=_meta_IRI):
 
     @staticmethod
     def create(iri:str | Namespaces, remainder:str=None, is_file_path=False) -> 'IRI':
+        """Create an IRI from a full IRI string, or from a namespace and a remainder.
+
+        Args:
+            iri: A full IRI, e.g. ``"http://example.com/father#male"`` or ``"urn:x:male"``, which is split after
+                its last ``/``, ``:`` or ``#``. If *remainder* is given, the namespace.
+            remainder: The part of the IRI after the namespace.
+            is_file_path: Whether *iri* is a file path, which is then stored as it is.
+
+        Raises:
+            ValueError: If *iri* is not a full IRI (e.g. the bare name ``"male"``) or contains a space.
+        """
         if not isinstance(iri, (str, Namespaces)):
             raise TypeError(f"Expected 'iri' to be an instance of str or Namespaces, got {type(iri).__name__} instead ({iri!r}).")
         if is_file_path and iri != "":
@@ -80,9 +94,9 @@ class IRI(OWLAnnotationSubject, OWLAnnotationValue, metaclass=_meta_IRI):
             if not isinstance(iri, str):
                 raise TypeError(f"Expected 'iri' to be an instance of str when 'remainder' is None, got {type(iri).__name__} instead ({iri!r}).")
             # Extract remainder from input string
-            if "/" not in iri:
-                raise ValueError(f"Input must contain /\tCurrently, {iri}. Are you saving a file? - then "
-                                  f"set is_file_path=True to overcome this assertion.")
+            if "/" not in iri and not _ABSOLUTE_IRI.fullmatch(iri):
+                raise ValueError(f"A full IRI is needed, got {iri!r}. Prepend the namespace, "
+                                 "e.g. 'http://example.com/father#male' instead of 'male'.")
             if " " in iri:
                 raise ValueError(f"Input must not contain whitespace. Currently:{iri}.")
             index = 1 + max(iri.rfind("/"), iri.rfind(":"), iri.rfind("#"))

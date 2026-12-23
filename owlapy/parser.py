@@ -186,6 +186,28 @@ def _resolve_abbreviated_iri(text: str, prefixes: Mapping[str, Union[str, Namesp
     )
 
 
+class _NamespaceMixin:
+    """Checks a parser's namespace when it is set, i.e. before anything is parsed with it."""
+
+    @property
+    def ns(self) -> Optional[Union[str, Namespaces]]:
+        """Namespace used to resolve names that were given without one, or None."""
+        return self._ns
+
+    @ns.setter
+    def ns(self, namespace: Optional[Union[str, Namespaces]]):
+        if namespace is not None and not isinstance(namespace, (str, Namespaces)):
+            raise TypeError(f"Expected 'namespace' to be an instance of str or Namespaces, "
+                            f"got {type(namespace).__name__} instead ({namespace!r}).")
+        if isinstance(namespace, str):
+            if not namespace:
+                namespace = None  # like None, enough for expressions that only use full IRIs
+            elif namespace[-1] not in ("#", "/", ":"):
+                raise ValueError(f"The namespace must end in '#', '/' or ':', got {namespace!r}. "
+                                 f"Did you mean {namespace + '#'!r}?")
+        self._ns = namespace
+
+
 _STRING_TO_DATATYPE: Final = MappingProxyType({
     "integer": IntegerOWLDatatype,
     "double": DoubleOWLDatatype,
@@ -235,13 +257,12 @@ class _ManchesterOWLSyntaxParserMeta(type(NodeVisitor), type(OWLObjectParser)):
     pass
 
 
-class ManchesterOWLSyntaxParser(NodeVisitor, OWLObjectParser, metaclass=_ManchesterOWLSyntaxParserMeta):
+class ManchesterOWLSyntaxParser(_NamespaceMixin, NodeVisitor, OWLObjectParser, metaclass=_ManchesterOWLSyntaxParserMeta):
     """Manchester Syntax parser to parse strings to OWLClassExpressions.
        Following: https://www.w3.org/TR/owl2-manchester-syntax."""
 
     slots = 'ns', 'grammar', 'prefixes'
 
-    ns: Optional[Union[str, Namespaces]]
     prefixes: Mapping[str, Union[str, Namespaces]]
 
     def __init__(self, namespace: Optional[Union[str, Namespaces]] = None, grammar=None,
@@ -255,7 +276,7 @@ class ManchesterOWLSyntaxParser(NodeVisitor, OWLObjectParser, metaclass=_Manches
            (``:localName``) falls back to *namespace* if not registered in *prefixes*.
 
         Args:
-            namespace: Namespace to resolve names that were given without one.
+            namespace: Namespace to resolve names that were given without one. Must end in ``#``, ``/`` or ``:``.
             grammar: Grammar (defaults to MANCHESTERGRAMMAR).
             prefixes: Prefix -> namespace IRI mapping used to resolve ``prefix:localName`` entities.
         """
@@ -583,12 +604,11 @@ class _DLSyntaxParserMeta(type(NodeVisitor), type(OWLObjectParser)):
     pass
 
 
-class DLSyntaxParser(NodeVisitor, OWLObjectParser, metaclass=_DLSyntaxParserMeta):
+class DLSyntaxParser(_NamespaceMixin, NodeVisitor, OWLObjectParser, metaclass=_DLSyntaxParserMeta):
     """Description Logic Syntax parser to parse strings to OWLClassExpressions."""
 
     slots = 'ns', 'grammar', 'prefixes'
 
-    ns: Optional[Union[str, Namespaces]]
     prefixes: Mapping[str, Union[str, Namespaces]]
 
     def __init__(self, namespace: Optional[Union[str, Namespaces]] = None, grammar=None,
@@ -600,7 +620,7 @@ class DLSyntaxParser(NodeVisitor, OWLObjectParser, metaclass=_DLSyntaxParserMeta
            (``:localName``) falls back to *namespace* if not registered in *prefixes*.
 
         Args:
-            namespace: Namespace to resolve names that were given without one.
+            namespace: Namespace to resolve names that were given without one. Must end in ``#``, ``/`` or ``:``.
             grammar: Grammar (defaults to DL_GRAMMAR).
             prefixes: Prefix -> namespace IRI mapping used to resolve ``prefix:localName`` entities.
         """
