@@ -2768,7 +2768,13 @@ class RDFLibOntology(AbstractOWLOntology):
         self._path = path.as_str() if isinstance(path, IRI) else path
         self.is_modified = False
         if load:
-            assert os.path.exists(self._path)
+            if not os.path.exists(self._path):
+                hint = (
+                    " If this is a new ontology IRI rather than a file, pass load=False."
+                    if "://" in str(self._path)
+                    else ""
+                )
+                raise FileNotFoundError(f"Ontology file not found: {self._path}.{hint}")
             self.rdflib_graph = rdflib.Graph().parse(self._path)
             self.str_owl_classes = [x.n3()[1:-1] for x in self.rdflib_graph.subjects(rdflib.RDF.type, rdflib.OWL.Class) if not isinstance(x, rdflib.term.BNode)]
             self.str_owl_individuals = [x.n3()[1:-1] for x in self.rdflib_graph.subjects(rdflib.RDF.type, rdflib.OWL.NamedIndividual) if not isinstance(x, rdflib.term.BNode)]

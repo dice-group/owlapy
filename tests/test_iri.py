@@ -62,3 +62,14 @@ def test_create_splits_namespace_and_remainder():
     iri = IRI.create("http://example.com/onto#Class")
     assert iri.get_namespace() == "http://example.com/onto#"
     assert iri.remainder == "Class"
+
+
+def test_create_accepts_urn_iri_without_slash():
+    iri = IRI.create("urn:x:male")
+    assert iri.as_str() == "urn:x:male"
+    assert iri.remainder == "male"
+
+
+def test_create_bare_name_error_shows_full_iri_example():
+    with pytest.raises(ValueError, match="full IRI"):
+        IRI.create("male")

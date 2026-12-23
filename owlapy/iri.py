@@ -80,9 +80,12 @@ class IRI(OWLAnnotationSubject, OWLAnnotationValue, metaclass=_meta_IRI):
             if not isinstance(iri, str):
                 raise TypeError(f"Expected 'iri' to be an instance of str when 'remainder' is None, got {type(iri).__name__} instead ({iri!r}).")
             # Extract remainder from input string
-            if "/" not in iri:
-                raise ValueError(f"Input must contain /\tCurrently, {iri}. Are you saving a file? - then "
-                                  f"set is_file_path=True to overcome this assertion.")
+            if not any(sep in iri for sep in ("/", ":", "#")):
+                raise ValueError(
+                    f"Expected a full IRI, got {iri!r}. "
+                    "Use a namespace plus a remainder, for example "
+                    "'http://example.com/father#male'."
+                )
             if " " in iri:
                 raise ValueError(f"Input must not contain whitespace. Currently:{iri}.")
             index = 1 + max(iri.rfind("/"), iri.rfind(":"), iri.rfind("#"))
