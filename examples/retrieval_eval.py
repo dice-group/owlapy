@@ -40,6 +40,7 @@ OWLObjectSomeValuesFrom                 1.0  1.0         -0.001701
 OWLObjectUnionOf                        1.0  1.0         -0.002939
 
 """
+from pathlib import Path
 # Replace ontolearn dependencies with owlapy components
 from owlapy.owl_reasoner import EBR
 from owlapy.owl_reasoner_rdflib import RDFLibReasoner
@@ -306,7 +307,7 @@ def execute(args):
 
 def get_default_arguments():
     parser = ArgumentParser()
-    parser.add_argument("--path_kg", type=str, default="KGs/Family/father.owl")
+    parser.add_argument("--path_kg", type=str, default=str(Path(__file__).resolve().parent.parent / "KGs/Family/father.owl"))
     parser.add_argument("--path_kge_model", type=str, default=None)
     parser.add_argument("--gamma", type=float, default=0.9)
     parser.add_argument("--seed", type=int, default=1)

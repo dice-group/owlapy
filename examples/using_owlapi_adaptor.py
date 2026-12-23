@@ -1,9 +1,11 @@
+from pathlib import Path
+
 from owlapy.owl_reasoner import SyncReasoner
 from owlapy.iri import IRI
 from owlapy.class_expression import OWLClass, OWLObjectIntersectionOf
 from owlapy.static_funcs import stopJVM
 
-ontology_location = "../KGs/Family/family-benchmark_rich_background.owl"
+ontology_location = str(Path(__file__).resolve().parent.parent / "KGs/Family/family-benchmark_rich_background.owl")
 
 # Create an SyncReasoner
 reasoner = SyncReasoner(ontology_location, "HermiT")

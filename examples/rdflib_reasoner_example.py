@@ -5,6 +5,8 @@ RDFLibReasoner is owlapy's pure-Python, closed-world reasoner: no JVM and no owl
 It replaces the deprecated StructuralReasoner (see markdown_docs/10_migrating_from_owlready2.md).
 """
 
+from pathlib import Path
+
 from owlapy.class_expression import OWLClass
 from owlapy.iri import IRI
 from owlapy.owl_ontology import RDFLibOntology
@@ -15,7 +17,7 @@ from owlapy.owl_reasoner_rdflib import RDFLibReasoner
 def main():
     # Load ontology
     print("Loading Family ontology...")
-    onto = RDFLibOntology("KGs/Family/family-benchmark_rich_background.owl")
+    onto = RDFLibOntology(str(Path(__file__).resolve().parent.parent / "KGs/Family/family-benchmark_rich_background.owl"))
 
     # Initialize the RDFLib-based reasoner
     print("Initializing RDFLibReasoner...")

@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Examples and README: the justification example uses `create_axiom_justifications()`, and the contrastive explanation example and README snippets load an ontology included in `KGs` (#340)
+- Examples find `KGs` relative to their own location, so they run from any directory, and no longer download it or move it out of the repository. `tests/test_example_scripts.py` runs the offline examples in CI (#340)
 - `LRUCache`: assigning to a key that is already cached now replaces its value and marks it as most recently used, like a normal mapping. Before, `c['a'] = 1; c['a'] = 99` silently kept `1`
 ### Changed
 - `RDFLibReasoner`: `data_property_values`, `equivalent_classes`, `disjoint_classes`, `same_individuals`, `different_individuals` (including `owl:AllDifferent` lists) and the cache-miss path of `sub_classes(direct=True)`/`_direct_superclasses` answer from direct rdflib graph lookups instead of one SPARQL query per call (2.5-9.4 ms each on Carcinogenesis). Results are unchanged; the sub/superclass caches and `flush()` behave as before

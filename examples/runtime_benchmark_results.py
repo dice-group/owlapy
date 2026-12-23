@@ -1,6 +1,7 @@
 import argparse
 import threading
 import time
+from pathlib import Path
 
 from owlapy import dl_to_owl_expression
 from owlapy.owl_ontology import Ontology
@@ -13,8 +14,8 @@ from owlapy.owl_reasoner_rdflib import RDFLibReasoner
 ALL_REASONERS = ["StructuralReasoner", "RDFLibReasoner", "HermiT", "Pellet", "Openllet", "JFact", "ELK", "Structural"]
 JVM_REASONERS = {"HermiT", "Pellet", "Openllet", "JFact", "ELK", "Structural"}
 
-FAMILY_PATH = "../KGs/Family/family-benchmark_rich_background.owl"
-CARCINOGENESIS_PATH = "../KGs/Carcinogenesis/carcinogenesis.owl"
+FAMILY_PATH = str(Path(__file__).resolve().parent.parent / "KGs/Family/family-benchmark_rich_background.owl")
+CARCINOGENESIS_PATH = str(Path(__file__).resolve().parent.parent / "KGs/Carcinogenesis/carcinogenesis.owl")
 
 # Hard upper bound (seconds) on how long a single reasoner may spend on a single class
 # expression before this script gives up on it and moves on, rather than waiting for a reasoner
