@@ -171,6 +171,8 @@ hasChild = OWLObjectProperty("http://example.com/society#hasChild")
 hasChild_male = OWLObjectSomeValuesFrom(hasChild, male)
 teacher = OWLClass("http://example.com/society#teacher")
 teacher_that_hasChild_male = OWLObjectIntersectionOf([hasChild_male, teacher])
+# The operators &, | and ~ build intersections, unions and complements, so this is the same expression:
+teacher_that_hasChild_male = hasChild_male & teacher
 
 # You can render and print owl class expressions in Description Logics syntax or convert it to SPARQL for example.
 print(owl_expression_to_dl(teacher_that_hasChild_male)) # (∃ hasChild.male) ⊓ teacher

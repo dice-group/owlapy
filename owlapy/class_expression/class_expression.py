@@ -1,10 +1,13 @@
 """OWL Base Classes Expressions"""
 
 from abc import ABCMeta, abstractmethod
-from typing import Final, Iterable
+from typing import TYPE_CHECKING, Final, Iterable, List
 
 from ..meta_classes import HasOperands
 from ..owl_data_ranges import OWLPropertyRange
+
+if TYPE_CHECKING:
+    from .nary_boolean_expression import OWLNaryBooleanClassExpression, OWLObjectIntersectionOf, OWLObjectUnionOf
 
 
 class OWLClassExpression(OWLPropertyRange):
@@ -50,6 +53,46 @@ class OWLClassExpression(OWLPropertyRange):
             A expression that represents the NNF of the complement of this expression.
         """
         pass
+
+    def __and__(self, other: "OWLClassExpression") -> "OWLObjectIntersectionOf":
+        """Intersection of this class expression and another one: ``A & B`` is ``OWLObjectIntersectionOf([A, B])``.
+
+        Operands that are intersections themselves are merged, so ``A & B & C`` has three operands
+        instead of a nested intersection.
+        """
+        if not isinstance(other, OWLClassExpression):
+            return NotImplemented
+        from .nary_boolean_expression import OWLObjectIntersectionOf
+
+        return OWLObjectIntersectionOf(_merge_operands(OWLObjectIntersectionOf, self, other))
+
+    def __or__(self, other: "OWLClassExpression") -> "OWLObjectUnionOf":
+        """Union of this class expression and another one: ``A | B`` is ``OWLObjectUnionOf([A, B])``.
+
+        Operands that are unions themselves are merged, so ``A | B | C`` has three operands instead of
+        a nested union.
+        """
+        if not isinstance(other, OWLClassExpression):
+            return NotImplemented
+        from .nary_boolean_expression import OWLObjectUnionOf
+
+        return OWLObjectUnionOf(_merge_operands(OWLObjectUnionOf, self, other))
+
+    def __invert__(self) -> "OWLClassExpression":
+        """Complement of this class expression: ``~A`` is ``OWLObjectComplementOf(A)``, and ``~~A`` is ``A``."""
+        return OWLObjectComplementOf(self)
+
+
+def _merge_operands(nary_type: "type[OWLNaryBooleanClassExpression]", *expressions: OWLClassExpression) -> List[OWLClassExpression]:
+    """Operands for a new ``nary_type`` expression, with the operands of any ``nary_type`` in ``expressions``
+    taken in its place."""
+    operands: List[OWLClassExpression] = []
+    for expression in expressions:
+        if isinstance(expression, nary_type):
+            operands.extend(expression.operands())
+        else:
+            operands.append(expression)
+    return operands
 
 
 class OWLAnonymousClassExpression(OWLClassExpression, metaclass=ABCMeta):

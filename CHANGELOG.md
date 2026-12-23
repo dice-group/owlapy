@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Class expressions can be combined with Python operators: `A & B` gives an `OWLObjectIntersectionOf`, `A | B` an `OWLObjectUnionOf` and `~A` an `OWLObjectComplementOf`. Chains are flat, so `A & B & C` is one intersection with three operands (#337)
 - Tests for `LRUCache` (`owlapy.utils.cache`), including regression tests that a cached function runs once per distinct key and that its hit/miss statistics and evictions match `functools.lru_cache`. `LRUCache` is now documented (class and method docstrings) and `cache_info()` returns a module-level `CacheInfo` named tuple
 
 ### Fixed

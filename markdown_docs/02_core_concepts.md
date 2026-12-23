@@ -130,6 +130,18 @@ student_or_employee = OWLObjectUnionOf([student, employee])
 not_male = OWLObjectComplementOf(male)
 ```
 
+The same expressions can be written with Python operators:
+
+```python
+teacher_researcher = teacher & researcher
+student_or_employee = student | employee
+not_male = ~male
+```
+
+Chained operators give one flat expression: `teacher & researcher & person` is an
+intersection with three operands. `~` binds tighter than `&`, and `&` tighter than `|`,
+so use parentheses where needed, e.g. `teacher & (researcher | student)`.
+
 #### Existential Restrictions
 
 ```python
