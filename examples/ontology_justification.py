@@ -3,6 +3,7 @@ import os
 
 from owlapy import dl_to_owl_expression, manchester_to_owl_expression
 from owlapy.iri import IRI
+from owlapy.owl_axiom import OWLClassAssertionAxiom
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_ontology import SyncOntology
 from owlapy.owl_reasoner import SyncReasoner
@@ -58,9 +59,10 @@ def main():
     print(f"Parsed Class Expression: {target_class}")
 
     # --- Call your updated justification method (no save) ---
-    justifications = reasoner.create_justifications({target_individual}, target_class, save=False)
+    axiom = OWLClassAssertionAxiom(target_individual, target_class)
+    justifications = reasoner.create_axiom_justifications(axiom, save=False)
     # --- Call your updated justification method (with save) ---
-    # justifications = reasoner.create_justifications({target_individual}, target_class, save=True)
+    # justifications = reasoner.create_axiom_justifications(axiom, save=True)
 
     print(f"\nNumber of justifications found: {len(justifications)}")
 
