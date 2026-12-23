@@ -1,10 +1,13 @@
 """OWL Base Classes Expressions"""
 
 from abc import ABCMeta, abstractmethod
-from typing import Final, Iterable
+from typing import TYPE_CHECKING, Final, Iterable
 
 from ..meta_classes import HasOperands
 from ..owl_data_ranges import OWLPropertyRange
+
+if TYPE_CHECKING:
+    from .nary_boolean_expression import OWLObjectIntersectionOf, OWLObjectUnionOf
 
 
 class OWLClassExpression(OWLPropertyRange):
@@ -50,6 +53,37 @@ class OWLClassExpression(OWLPropertyRange):
             A expression that represents the NNF of the complement of this expression.
         """
         pass
+
+    def __and__(self, other: "OWLClassExpression") -> "OWLObjectIntersectionOf":
+        """``A & B`` is ``OWLObjectIntersectionOf([A, B])``. Operands that are intersections themselves are flattened,
+        so ``A & B & C`` has three operands, in left-to-right order."""
+        if not isinstance(other, OWLClassExpression):
+            return NotImplemented
+        from .nary_boolean_expression import OWLObjectIntersectionOf
+
+        return OWLObjectIntersectionOf(_flat_operands(OWLObjectIntersectionOf, self, other))
+
+    def __or__(self, other: "OWLClassExpression") -> "OWLObjectUnionOf":
+        """``A | B`` is ``OWLObjectUnionOf([A, B])``. Operands that are unions themselves are flattened,
+        so ``A | B | C`` has three operands, in left-to-right order."""
+        if not isinstance(other, OWLClassExpression):
+            return NotImplemented
+        from .nary_boolean_expression import OWLObjectUnionOf
+
+        return OWLObjectUnionOf(_flat_operands(OWLObjectUnionOf, self, other))
+
+    def __invert__(self) -> "OWLClassExpression":
+        """``~A`` is ``OWLObjectComplementOf(A)``. As with the constructor, ``~~A`` is ``A``."""
+        return OWLObjectComplementOf(self)
+
+
+def _flat_operands(nary_type: type, *expressions: OWLClassExpression) -> Iterable[OWLClassExpression]:
+    """Yield the expressions in order, replacing each instance of nary_type by its operands (one level)."""
+    for ce in expressions:
+        if isinstance(ce, nary_type):
+            yield from ce.operands()
+        else:
+            yield ce
 
 
 class OWLAnonymousClassExpression(OWLClassExpression, metaclass=ABCMeta):

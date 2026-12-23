@@ -130,6 +130,20 @@ student_or_employee = OWLObjectUnionOf([student, employee])
 not_male = OWLObjectComplementOf(male)
 ```
 
+The operators `&`, `|` and `~` build the same objects and work on every class expression, including restrictions:
+
+```python
+teacher_researcher = teacher & researcher
+student_or_employee = student | employee
+not_male = ~male
+
+# Chains are flat: one intersection with three operands, in left-to-right order
+teacher & researcher & ~male
+```
+
+Python's precedence applies: `~` binds tighter than `&`, which binds tighter than `|`. Both bind tighter than `==`,
+so `a & b == c` means `(a & b) == c`. Data ranges do not support these operators.
+
 #### Existential Restrictions
 
 ```python
