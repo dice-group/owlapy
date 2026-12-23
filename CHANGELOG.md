@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The common classes can now be imported from `owlapy` itself, e.g. `from owlapy import OWLClass, OWLSubClassOfAxiom, SyncOntology`: `IRI`, the entities, `OWLLiteral`, the class expression constructors, the common axioms, `RDFLibOntology`, `SyncOntology` and `SyncReasoner` (imported on first access). Existing import paths keep working, and `import owlapy` takes the same time as before and doesn't start the JVM (#336)
 - Tests for `LRUCache` (`owlapy.utils.cache`), including regression tests that a cached function runs once per distinct key and that its hit/miss statistics and evictions match `functools.lru_cache`. `LRUCache` is now documented (class and method docstrings) and `cache_info()` returns a module-level `CacheInfo` named tuple
 
 ### Fixed
