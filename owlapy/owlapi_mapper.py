@@ -297,6 +297,11 @@ class OWLAPIMapper:
         Args:
             e: OWL entity/expression.
         """
+        if isinstance(e, (str, bytes)):
+            # Iterating a string yields strings again, so the fallback below would never end.
+            raise TypeError(f"Cannot map {e!r} of type {type(e).__name__}: expected an owlapy or OWLAPI object. "
+                            "Wrap it in the matching owlapy class first, e.g. IRI.create(...), OWLClass(...) or "
+                            "OWLLiteral(...).")
         if isinstance(e, Iterable):
             return self.map_(list(e))
 
