@@ -1,12 +1,20 @@
+import os
+import random
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 import unittest
 from owlapy import dl_to_owl_expression, owl_expression_to_dl
 from owlapy.class_expression import OWLObjectHasValue, OWLObjectSomeValuesFrom, OWLObjectOneOf, OWLObjectUnionOf, \
-    OWLObjectIntersectionOf, OWLObjectMinCardinality
+    OWLObjectIntersectionOf, OWLObjectMinCardinality, OWLClass, OWLNothing, OWLObjectAllValuesFrom, \
+    OWLObjectComplementOf, OWLObjectMaxCardinality, OWLThing
 from owlapy.iri import IRI
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_property import OWLObjectProperty
 from owlapy.owl_reasoner import StructuralReasoner, SyncReasoner
+from owlapy.owl_reasoner_rdflib import RDFLibReasoner
 from owlapy.utils import simplify_class_expression
 
 class TestSimplifier(unittest.TestCase):
@@ -374,3 +382,153 @@ class TestSimplifier(unittest.TestCase):
         self.assertCountEqual(
             carcino_reasoner.instances(simplify_class_expression(dl_to_owl_expression(ce24, ns_carcino))),
             carcino_reasoner.instances(dl_to_owl_expression("(¬{d156_1 ⊔ d156_10})", ns_carcino)))
+
+
+FAMILY_NS = "http://www.benchmark.org/family#"
+# expression of examples/ce_simplification_example.py
+FAMILY_CE = (
+    "((((((((((¬Father) ⊓ (¬(∃ hasChild.Grandfather))) ⊓ (¬(∃ hasParent.{F1F2}))) ⊓ (¬(∃ hasSibling.Granddaughter))) "
+    "⊓ Grandson) ⊓ (¬(∃ hasParent.{F8M136}))) ⊔ ((((((¬Father) ⊓ (¬(∃ hasChild.Grandfather))) ⊓ (¬(∃ hasParent.{F1F2}))) ⊓ "
+    "(¬(∃ hasSibling.Granddaughter))) ⊓ (¬Grandson)) ⊓ (∃ married.{F10F179}))) ⊔ (((((¬Father) ⊓ (¬(∃ hasChild.Grandfather))) "
+    "⊓ (¬(∃ hasParent.{F1F2}))) ⊓ (∃ hasSibling.Granddaughter)) ⊓ (¬Grandson))) ⊔ ((¬Father) ⊓ (∃ hasChild.Grandfather))) ⊔ "
+    "(((¬Father) ⊓ (¬(∃ hasChild.Grandfather))) ⊓ (∃ hasParent.{F1F2}))) ⊔ (((Father ⊓ (¬(∃ hasSibling.Grandson))) ⊓ "
+    "(¬(∃ hasChild.{F5M64}))) ⊓ (¬(∃ married.{F2F15})))")
+
+
+def _simplified_with_hash_seed(seed: int) -> str:
+    code = ("import sys\n"
+            "from owlapy import dl_to_owl_expression, owl_expression_to_dl\n"
+            "from owlapy.utils import simplify_class_expression\n"
+            "ce = dl_to_owl_expression(sys.argv[1], sys.argv[2])\n"
+            "sys.stdout.buffer.write(owl_expression_to_dl(simplify_class_expression(ce)).encode())\n")
+    root = str(Path(__file__).resolve().parent.parent)
+    env = {**os.environ, "PYTHONHASHSEED": str(seed), "PYTHONPATH": root}
+    result = subprocess.run([sys.executable, "-c", code, FAMILY_CE, FAMILY_NS], env=env, capture_output=True, check=True)
+    return result.stdout.decode()
+
+
+def test_result_does_not_depend_on_hash_seed():
+    # Seeds 0, 4, 9 and 10 used to give results of length 73, 65, 63 and 68 (#341).
+    results = {seed: _simplified_with_hash_seed(seed) for seed in (0, 4, 9, 10)}
+    assert results[0]
+    assert len(set(results.values())) == 1, results
+
+
+def test_result_does_not_depend_on_operand_order():
+    def shuffled(ce, rng):
+        if isinstance(ce, (OWLObjectUnionOf, OWLObjectIntersectionOf)):
+            operands = [shuffled(op, rng) for op in ce.operands()]
+            rng.shuffle(operands)
+            return type(ce)(operands)
+        return ce
+
+    ce = dl_to_owl_expression(FAMILY_CE, FAMILY_NS)
+    expected = owl_expression_to_dl(simplify_class_expression(ce))
+    for seed in range(5):
+        assert owl_expression_to_dl(simplify_class_expression(shuffled(ce, random.Random(seed)))) == expected
+
+
+def test_example_keeps_its_instances():
+    reasoner = RDFLibReasoner("KGs/Family/family-benchmark_rich_background.owl")
+    ce = dl_to_owl_expression(FAMILY_CE, FAMILY_NS)
+    instances = set(reasoner.instances(ce))
+    assert instances
+    assert set(reasoner.instances(simplify_class_expression(ce))) == instances
+
+
+class _RandomModel:
+    """A random finite interpretation. Equivalent expressions have the same extension in each of them. Restrictions are
+    evaluated with their OWL semantics, and different individuals are different elements (unique name assumption)."""
+
+    def __init__(self, rng: random.Random, individuals, size: int = 6):
+        self.rng = rng
+        self.domain = set(range(size))
+        self.individuals = {ind: n for n, ind in enumerate(individuals)}
+        self.classes = {}
+        self.properties = {}
+
+    def _subset(self):
+        density = self.rng.choice([0.1, 0.5, 0.9])
+        return {x for x in sorted(self.domain) if self.rng.random() < density}
+
+    def ext(self, ce):
+        if ce.is_owl_thing():
+            return self.domain
+        if ce.is_owl_nothing():
+            return set()
+        if isinstance(ce, OWLClass):
+            return self.classes.setdefault(ce, self._subset())
+        if isinstance(ce, OWLObjectComplementOf):
+            return self.domain - self.ext(ce.get_operand())
+        if isinstance(ce, OWLObjectUnionOf):
+            return set().union(*map(self.ext, ce.operands()))
+        if isinstance(ce, OWLObjectIntersectionOf):
+            return self.domain.intersection(*map(self.ext, ce.operands()))
+        if isinstance(ce, OWLObjectOneOf):
+            return {self.individuals[ind] for ind in ce.individuals()}
+        prop = ce.get_property()
+        if prop not in self.properties:
+            self.properties[prop] = {x: self._subset() for x in sorted(self.domain)}
+        filler = {self.individuals[ce.get_filler()]} if isinstance(ce, OWLObjectHasValue) else self.ext(ce.get_filler())
+        successors = self.properties[prop]
+        if isinstance(ce, (OWLObjectSomeValuesFrom, OWLObjectHasValue)):
+            return {x for x in self.domain if successors[x] & filler}
+        if isinstance(ce, OWLObjectAllValuesFrom):
+            return {x for x in self.domain if successors[x] <= filler}
+        n = ce.get_cardinality()
+        if isinstance(ce, OWLObjectMinCardinality):
+            return {x for x in self.domain if len(successors[x] & filler) >= n}
+        if isinstance(ce, OWLObjectMaxCardinality):
+            return {x for x in self.domain if len(successors[x] & filler) <= n}
+        raise NotImplementedError(ce)
+
+
+_NS = "http://example.org/"
+_CLASSES = [OWLClass(_NS + name) for name in "ABCD"]
+_PROPERTIES = [OWLObjectProperty(_NS + name) for name in "rs"]
+_INDIVIDUALS = [OWLNamedIndividual(_NS + name) for name in "abc"]
+
+
+def _random_expression(rng: random.Random, depth: int):
+    kind = rng.random()
+    if depth == 0 or kind < 0.1:
+        return rng.choice([*_CLASSES, *_CLASSES, *_CLASSES, OWLThing, OWLNothing])
+    if kind < 0.6:
+        operands = [_random_expression(rng, depth - 1) for _ in range(rng.randint(2, 4))]
+        return rng.choice([OWLObjectUnionOf, OWLObjectIntersectionOf])(operands)
+    if kind < 0.7:
+        return OWLObjectComplementOf(_random_expression(rng, depth - 1))
+    if kind < 0.8:
+        return OWLObjectOneOf(rng.sample(_INDIVIDUALS, rng.randint(1, 3)))
+    prop, filler = rng.choice(_PROPERTIES), _random_expression(rng, depth - 1)
+    if kind < 0.9:
+        return rng.choice([OWLObjectSomeValuesFrom, OWLObjectAllValuesFrom])(prop, filler)
+    return rng.choice([OWLObjectMinCardinality, OWLObjectMaxCardinality])(rng.randint(0, 3), prop, filler)
+
+
+def _assert_equivalent(ce, simplified, individuals=(), models=30, size=6):
+    for seed in range(models):
+        model = _RandomModel(random.Random(seed), individuals, size)
+        assert model.ext(ce) == model.ext(simplified), f"{owl_expression_to_dl(ce)} => {owl_expression_to_dl(simplified)}"
+
+
+def test_simplified_expressions_are_equivalent():
+    for seed in range(400):
+        ce = _random_expression(random.Random(seed), 1 + seed % 3)
+        _assert_equivalent(ce, simplify_class_expression(ce), _INDIVIDUALS)
+
+    ce = dl_to_owl_expression(FAMILY_CE, FAMILY_NS)
+    individuals = [OWLNamedIndividual(FAMILY_NS + name) for name in ("F1F2", "F8M136", "F10F179", "F5M64", "F2F15")]
+    _assert_equivalent(ce, simplify_class_expression(ce), individuals, models=500, size=10)
+
+
+@pytest.mark.parametrize("ce, expected", [
+    ("A ⊔ (¬A) ⊔ B", "⊤"),  # was B
+    ("A ⊔ B ⊔ (¬A) ⊔ D", "⊤"),  # was B ⊔ D
+    ("(¬{a}) ⊔ (¬{b}) ⊔ B", "⊤"),  # was B
+    ("(A ⊓ (¬A) ⊓ C) ⊔ B", "B"),  # raised an AssertionError
+    ("¬(≥ 0 r.A)", "⊥"),  # was ≤ 0 r.A
+])
+def test_trivial_unions_and_restrictions(ce, expected):
+    simplified = simplify_class_expression(dl_to_owl_expression(ce, _NS))
+    assert owl_expression_to_dl(simplified) == expected

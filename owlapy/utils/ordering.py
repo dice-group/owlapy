@@ -2,7 +2,7 @@
 class expressions before comparison, simplification, and NNF conversion."""
 import logging
 from collections import Counter
-from functools import singledispatchmethod, total_ordering
+from functools import lru_cache, singledispatchmethod, total_ordering
 from typing import Callable, ClassVar, Generic, Iterable, List, Optional, Protocol, Set, Tuple, TypeVar, Union, cast, overload
 
 from sortedcontainers import SortedSet
@@ -39,7 +39,7 @@ from owlapy.class_expression import (
 from ..meta_classes import HasCardinality, HasFiller, HasIRI, HasOperands
 from ..owl_data_ranges import OWLDataComplementOf, OWLDataIntersectionOf, OWLDataRange, OWLDataUnionOf, OWLNaryDataRange, OWLPropertyRange
 from ..owl_datatype import OWLDatatype
-from ..owl_individual import OWLNamedIndividual
+from ..owl_individual import OWLAnonymousIndividual, OWLNamedIndividual
 from ..owl_literal import OWLLiteral
 from ..owl_object import OWLObject
 from ..owl_property import OWLDataProperty, OWLObjectInverseOf, OWLObjectProperty
@@ -73,6 +73,40 @@ def as_index(o: OWLObject) -> HasIndex:
     return i
 
 
+# (type, function that returns the sort key of one component). See _sort_key.
+_KEY_COMPONENTS: List[Tuple[type, Callable]] = [
+    (OWLRestriction, lambda o: _sort_key(o.get_property())),
+    (OWLObjectInverseOf, lambda o: o.get_named_property().str),
+    (HasFiller, lambda o: _sort_key(o.get_filler())),
+    (HasCardinality, lambda o: o.get_cardinality()),
+    # __eq__ ignores the order of operands, so the key has to ignore it too. The individuals of an OWLObjectOneOf are even
+    # stored in a frozenset, whose order depends on PYTHONHASHSEED.
+    (HasOperands, lambda o: tuple(sorted(map(_sort_key, o.operands())))),
+    ((HasIRI, OWLAnonymousIndividual), lambda o: o.str),
+    (OWLDataComplementOf, lambda o: _sort_key(o.get_data_range())),
+    (OWLDatatypeRestriction, lambda o: (_sort_key(o.get_datatype()), tuple(map(_sort_key, o.get_facet_restrictions())))),
+    (OWLFacetRestriction, lambda o: (o.get_facet().str, _sort_key(o.get_facet_value()))),
+    # literals with the same lexical form can differ in their datatype, e.g. "1"^^xsd:integer and "1"^^xsd:string
+    (OWLLiteral, lambda o: (o.get_literal(), o.get_datatype().str)),
+]
+
+
+@lru_cache(maxsize=None)
+def _key_components(cls: type) -> Tuple[Callable, ...]:
+    components = tuple(f for type_, f in _KEY_COMPONENTS if issubclass(cls, type_))
+    if not components:
+        raise NotImplementedError(cls)
+    return components
+
+
+def _sort_key(o) -> Tuple:
+    """Total, content-based sort key: the type_index of an OWL object followed by the keys of its components.
+
+    It must not depend on hashes, ids or the operand order, because the simplifier relies on it to be deterministic.
+    Objects of different types already differ in the first element, so only comparable elements are compared."""
+    return o.type_index, *[f(o) for f in _key_components(type(o))]
+
+
 @total_ordering
 class OrderedOWLObject:
     """Holder of OWL Objects that can be used for Python sorted.
@@ -100,34 +134,7 @@ class OrderedOWLObject:
 
     def _comparison_chain(self):
         if self._chain is None:
-            c = [self.o.type_index]
-
-            if isinstance(self.o, OWLRestriction):
-                c.append(OrderedOWLObject(as_index(self.o.get_property())))
-            if isinstance(self.o, OWLObjectInverseOf):
-                c.append(self.o.get_named_property().str)
-            if isinstance(self.o, HasFiller):
-                c.append(OrderedOWLObject(self.o.get_filler()))
-            if isinstance(self.o, HasCardinality):
-                c.append(self.o.get_cardinality())
-            if isinstance(self.o, HasOperands):
-                c.append(tuple(map(OrderedOWLObject, self.o.operands())))
-            if isinstance(self.o, HasIRI):
-                c.append(self.o.str)
-            if isinstance(self.o, OWLDataComplementOf):
-                c.append(OrderedOWLObject(self.o.get_data_range()))
-            if isinstance(self.o, OWLDatatypeRestriction):
-                c.append((OrderedOWLObject(self.o.get_datatype()),
-                          tuple(map(OrderedOWLObject, self.o.get_facet_restrictions()))))
-            if isinstance(self.o, OWLFacetRestriction):
-                c.append((self.o.get_facet().str, self.o.get_facet_value().get_literal()))
-            if isinstance(self.o, OWLLiteral):
-                c.append(self.o.get_literal())
-            if len(c) == 1:
-                raise NotImplementedError(type(self.o))
-
-            self._chain = tuple(c)
-
+            self._chain = _sort_key(self.o)
         return self._chain
 
     def __lt__(self, other):
@@ -144,7 +151,7 @@ class OrderedOWLObject:
 
 def _sort_by_ordered_owl_object(i: Iterable[_O]) -> Iterable[_O]:
     try:
-        return sorted(i, key=OrderedOWLObject)
+        return sorted(i, key=_sort_key)
     except AttributeError:
         logger.debug(f"Could not sort by OrderedOWLObject: {i}")
 

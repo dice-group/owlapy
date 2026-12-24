@@ -101,7 +101,9 @@ class NNF:
     def _(self, ce: OWLObjectMinCardinality, negated: bool = False):
         card = ce.get_cardinality()
         if negated:
-            card = max(0, card - 1)
+            if card == 0:
+                return OWLNothing  # everything satisfies ≥ 0, so nothing satisfies its negation
+            card = card - 1
         filler = self.get_class_nnf(ce.get_filler(), negated=False)
         if negated:
             return OWLObjectMaxCardinality(card, ce.get_property(), filler)
@@ -203,7 +205,9 @@ class NNF:
     def _(self, ce: OWLDataMinCardinality, negated: bool = False):
         card = ce.get_cardinality()
         if negated:
-            card = max(0, card - 1)
+            if card == 0:
+                return OWLNothing  # everything satisfies ≥ 0, so nothing satisfies its negation
+            card = card - 1
         filler = self.get_class_nnf(ce.get_filler(), negated=False)
         if negated:
             return OWLDataMaxCardinality(card, ce.get_property(), filler)
