@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 import types
 import warnings
 from datetime import date, datetime
@@ -1317,9 +1318,28 @@ class Ontology(AbstractOWLOntology):
         return f'Ontology({self._onto.base_iri}, loaded:{self._onto.loaded})'
 
 
+def _missing_ontology_file(path: Union[str, bytes]) -> FileNotFoundError:
+    """The error to raise when *path*, given to load an ontology from, is not an existing file."""
+    message = f"No such ontology file: {str(path)!r}."
+    # At least two characters before the colon, so that a Windows path (C:/...) isn't taken for an IRI.
+    if re.match(r"[A-Za-z][A-Za-z0-9+.\-]+:", str(path)):
+        message += (" Ontologies are loaded from local file paths, not from IRIs. "
+                    "To create a new, empty ontology with this IRI, pass load=False.")
+    return FileNotFoundError(message)
+
+
 class SyncOntology(AbstractOWLOntology):
 
-    def __init__(self, path: Union[IRI, str], load: bool = True):
+    def __init__(self, path: Union[IRI, str, os.PathLike], load: bool = True):
+        """Load an ontology with the OWL API, or create a new one.
+
+        Args:
+            path: Path of the ontology file to load or, if *load* is False, IRI of the new ontology.
+            load: Whether to load an existing ontology file or create a new, empty ontology.
+
+        Raises:
+            FileNotFoundError: If *load* is True and there is no such file.
+        """
         if not jpype.isJVMStarted():
             startJVM()
         # noinspection PyUnresolvedReferences
@@ -1336,6 +1356,9 @@ class SyncOntology(AbstractOWLOntology):
         from owlapy.owlapi_mapper import OWLAPIMapper
 
         self.owlapi_manager = OWLManager.createOWLOntologyManager()
+        is_path_like = isinstance(path, os.PathLike)
+        if is_path_like:
+            path = os.fspath(path)
         self.path = path
         self.load = load
 
@@ -1349,12 +1372,16 @@ class SyncOntology(AbstractOWLOntology):
             else:
                 try:
                     self.owlapi_ontology = self.owlapi_manager.createOntology(Stream.empty(),
-                                                                              owlapi_IRI.create(path))
+                                                                              owlapi_IRI.create(File(path) if is_path_like else path))
                 except Exception as e:
                     logger.error(f"Error creating ontology from path: {e}")
                     raise NotImplementedError("Cant initialize a new ontology using path. Use IRI instead")
         else:  # means we are loading an existing ontology
-            self.owlapi_ontology = self.owlapi_manager.loadOntologyFromOntologyDocument(File(file_path))
+            # Ask Java, which resolves relative paths against the directory the JVM was started in.
+            file = File(file_path)
+            if not file.exists():
+                raise _missing_ontology_file(file_path)
+            self.owlapi_ontology = self.owlapi_manager.loadOntologyFromOntologyDocument(file)
         self.mapper = OWLAPIMapper()
 
     def __eq__(self, other):
@@ -2764,11 +2791,25 @@ _RDFLIB_SCHEMA_TYPES = frozenset((
 
 class RDFLibOntology(AbstractOWLOntology):
 
-    def __init__(self, path: Union[str, IRI], load: bool = True):
-        self._path = path.as_str() if isinstance(path, IRI) else path
+    def __init__(self, path: Union[str, IRI, os.PathLike], load: bool = True):
+        """Load an ontology with rdflib, or create a new one.
+
+        Args:
+            path: Path of the ontology file to load or, if *load* is False, IRI of the new ontology.
+            load: Whether to load an existing ontology file or create a new, empty ontology.
+
+        Raises:
+            FileNotFoundError: If *load* is True and there is no such file.
+        """
+        if isinstance(path, IRI):
+            path = path.as_str()
+        elif isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        self._path = path
         self.is_modified = False
         if load:
-            assert os.path.exists(self._path)
+            if not os.path.exists(self._path):
+                raise _missing_ontology_file(self._path)
             self.rdflib_graph = rdflib.Graph().parse(self._path)
             self.str_owl_classes = [x.n3()[1:-1] for x in self.rdflib_graph.subjects(rdflib.RDF.type, rdflib.OWL.Class) if not isinstance(x, rdflib.term.BNode)]
             self.str_owl_individuals = [x.n3()[1:-1] for x in self.rdflib_graph.subjects(rdflib.RDF.type, rdflib.OWL.NamedIndividual) if not isinstance(x, rdflib.term.BNode)]
@@ -3070,7 +3111,8 @@ class RDFLibOntology(AbstractOWLOntology):
             for ax in axiom:
                 _rdflib_remove_axiom(ax, self)
 
-    def save(self, path: Union[str, IRI] = None, inplace: bool = False, document_format: Optional[str] = None):
+    def save(self, path: Union[str, IRI, os.PathLike] = None, inplace: bool = False,
+             document_format: Optional[str] = None):
         """Save this ontology to a file via rdflib's own serializer.
 
         Args:
@@ -3088,6 +3130,8 @@ class RDFLibOntology(AbstractOWLOntology):
         """
         if isinstance(path, IRI):
             path = path.as_str()
+        elif isinstance(path, os.PathLike):
+            path = os.fspath(path)
         if inplace is False:
             assert isinstance(path, str), f"path must be string if inplace is set to False. Current path is {type(path)}"
         target = self._path if inplace else path

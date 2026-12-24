@@ -52,9 +52,10 @@ from owlapy.owl_datatype import OWLDatatype
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_literal import OWLBottomDataProperty, OWLBottomObjectProperty, OWLLiteral, OWLTopDataProperty, OWLTopObjectProperty
 from owlapy.owl_object import OWLEntity
-from owlapy.owl_ontology import NeuralOntology, Ontology, SyncOntology, _parse_concept_to_owlapy
+from owlapy.owl_ontology import NeuralOntology, Ontology, RDFLibOntology, SyncOntology, _parse_concept_to_owlapy
 from owlapy.owl_property import OWLDataProperty, OWLDataPropertyExpression, OWLObjectInverseOf, OWLObjectProperty, OWLObjectPropertyExpression, OWLProperty, OWLPropertyExpression
 from owlapy.owl_reasoner_nir import NIRReasoner as NIRReasoner
+from owlapy.owl_reasoner_rdflib import _check_class_expression
 from owlapy.utils import run_with_timeout
 
 logger = logging.getLogger(__name__)
@@ -1383,14 +1384,18 @@ class StructuralReasoner(AbstractOWLReasoner):
 
 class SyncReasoner(AbstractOWLReasoner):
 
-    def __init__(self, ontology: Union[SyncOntology, str], reasoner="HermiT"):
+    def __init__(self, ontology: Union[SyncOntology, str, os.PathLike], reasoner="HermiT"):
         """
         OWL reasoner that syncs to other reasoners like HermiT,Pellet,etc.
 
         Args:
-            ontology(SyncOntology): Ontology that will be used by this reasoner.
-               reasoner: Name of the reasoner. Possible values (case-sensitive): ["HermiT", "Pellet", "ELK", "JFact",
+            ontology: Ontology that will be used by this reasoner: a SyncOntology, or the path of an ontology
+               file (str or os.PathLike).
+            reasoner: Name of the reasoner. Possible values (case-sensitive): ["HermiT", "Pellet", "ELK", "JFact",
                "Openllet", "Structural"]. Default: "HermiT".
+
+        Raises:
+            TypeError: If ontology is of any other type.
         """
         assert reasoner in ["HermiT", "Pellet", "ELK", "JFact", "Openllet", "Structural"], \
             (f"'{reasoner}' is not implemented. Available reasoners: ['HermiT', 'Pellet', 'ELK', 'JFact', 'Openllet', "
@@ -1404,10 +1409,19 @@ class SyncReasoner(AbstractOWLReasoner):
         #   Maven releases: https://mvnrepository.com/artifact/io.github.liveontologies/elk-owlapi
         #   ElkReasoner GitHub link: https://github.com/liveontologies/elk-reasoner/blob/main/elk-owlapi/src/main/java/org/semanticweb/elk/owlapi/ElkReasoner.java
 
+        if isinstance(ontology, os.PathLike):
+            ontology = os.fspath(ontology)
         if isinstance(ontology, SyncOntology):
             self.ontology = ontology
         elif isinstance(ontology, str):
             self.ontology = SyncOntology(ontology)
+        else:
+            message = ("SyncReasoner expects a SyncOntology or the path of an ontology file (str or os.PathLike), "
+                       f"got {type(ontology).__name__}.")
+            if isinstance(ontology, RDFLibOntology):
+                message += (" An RDFLibOntology is not backed by OWLAPI: pass the path of its file, or load that "
+                            "file with SyncOntology(path).")
+            raise TypeError(message)
 
         self.reasoner_name = reasoner
         self._owlapi_manager = self.ontology.owlapi_manager
@@ -1558,7 +1572,11 @@ class SyncReasoner(AbstractOWLReasoner):
         Returns:
             set: A set of individuals classified by the given class expression.
                  Returns an empty set if the timeout is exceeded.
+
+        Raises:
+            TypeError: If ce is not an OWLClassExpression (e.g. a string).
         """
+        _check_class_expression(ce)
         mapped_ce = self.mapper.map_(ce)
 
         TimeUnit = JClass("java.util.concurrent.TimeUnit")
@@ -1985,13 +2003,14 @@ class SyncReasoner(AbstractOWLReasoner):
             "Consistency check",
         ))
 
-    def infer_axioms(self, inference_types: list[str]) -> Iterable[OWLAxiom]:
+    def infer_axioms(self, inference_types: Optional[Union[str, Iterable[str]]] = None) -> Iterable[OWLAxiom]:
         """
         Infer the specified inference type of axioms for the ontology managed by this instance's reasoner and
         return them.
 
         Args:
-            inference_types: Axiom inference types: Avaliable options (can set more than 1):
+            inference_types: Axiom inference types, as a list or a single string. None (default) means all of
+             them. Available options:
              ["InferredClassAssertionAxiomGenerator", "InferredSubClassAxiomGenerator",
              "InferredDisjointClassesAxiomGenerator", "InferredEquivalentClassAxiomGenerator",
              "InferredEquivalentDataPropertiesAxiomGenerator","InferredEquivalentObjectPropertyAxiomGenerator",
@@ -2002,8 +2021,25 @@ class SyncReasoner(AbstractOWLReasoner):
              ]
 
         Returns:
-            Iterable of inferred axioms.
+            Iterable of inferred axioms. They are computed lazily, while iterating.
+
+        Raises:
+            ValueError: If an inference type is unknown (raised by the call itself, not while iterating).
         """
+        return self._generate_inferred_axioms(self._axiom_generators(inference_types))
+
+    def _axiom_generators(self, inference_types: Optional[Union[str, Iterable[str]]]) -> list:
+        """The OWLAPI axiom generators for the given inference types (None: all, str: only that one)."""
+        if inference_types is None:
+            return list(self.inference_types_mapping.values())
+        names = [inference_types] if isinstance(inference_types, str) else list(inference_types)
+        unknown = [name for name in names if name not in self.inference_types_mapping]
+        if unknown:
+            raise ValueError(f"Unknown inference type(s): {unknown}. Valid types: "
+                             f"{list(self.inference_types_mapping)}. Use None for all of them.")
+        return [self.inference_types_mapping[name] for name in names]
+
+    def _generate_inferred_axioms(self, axiom_generators: list) -> Iterable[OWLAxiom]:
         # noinspection PyUnresolvedReferences
         from java.util import ArrayList
 
@@ -2011,9 +2047,8 @@ class SyncReasoner(AbstractOWLReasoner):
         from org.semanticweb.owlapi.util import InferredOntologyGenerator
 
         generators = ArrayList()
-        for i in inference_types:
-            if java_object := self.inference_types_mapping.get(i, None):
-                generators.add(java_object)
+        for generator in axiom_generators:
+            generators.add(generator)
         iog = InferredOntologyGenerator(self._owlapi_reasoner, generators)
         inferred_axioms = list(iog.getAxiomGenerators())
         for ia in inferred_axioms:
@@ -2021,7 +2056,7 @@ class SyncReasoner(AbstractOWLReasoner):
                 yield self.mapper.map_(axiom)
 
     def infer_axioms_and_save(self, output_path: str = None, output_format: str = None,
-                              inference_types: list[str] = None):
+                              inference_types: Optional[Union[str, Iterable[str]]] = None):
         """
         Generates inferred axioms for the ontology managed by this instance's reasoner and saves them to a file.
         This function uses the OWL API to generate inferred class assertion axioms based on the ontology and reasoner
@@ -2034,7 +2069,8 @@ class SyncReasoner(AbstractOWLReasoner):
                 - "rdf/xml" for RDF/XML format
                 - "owl/xml" for OWL/XML format
                 If not specified, the format of the original ontology is used.
-            inference_types: Axiom inference types: Avaliable options (can set more than 1):
+            inference_types: Axiom inference types, as a list or a single string. None (default) means all of
+             them. Available options:
              ["InferredClassAssertionAxiomGenerator", "InferredSubClassAxiomGenerator",
              "InferredDisjointClassesAxiomGenerator", "InferredEquivalentClassAxiomGenerator",
              "InferredEquivalentDataPropertiesAxiomGenerator","InferredEquivalentObjectPropertyAxiomGenerator",
@@ -2046,7 +2082,12 @@ class SyncReasoner(AbstractOWLReasoner):
 
         Returns:
             None (the file is saved to the specified directory)
+
+        Raises:
+            ValueError: If an inference type is unknown. Nothing is inferred or written in that case.
         """
+        axiom_generators = self._axiom_generators(inference_types)
+
         # noinspection PyUnresolvedReferences
         from java.io import File, FileOutputStream
 
@@ -2067,10 +2108,8 @@ class SyncReasoner(AbstractOWLReasoner):
         else:
             document_format = self._owlapi_manager.getOntologyFormat(self._owlapi_ontology)
         generators = ArrayList()
-
-        for i in inference_types:
-            if java_object := self.inference_types_mapping.get(i, None):
-                generators.add(java_object)
+        for generator in axiom_generators:
+            generators.add(generator)
         iog = InferredOntologyGenerator(self._owlapi_reasoner, generators)
         # CD: No need to create a new ontology
         # inferred_axioms_ontology = self._owlapi_manager.createOntology()

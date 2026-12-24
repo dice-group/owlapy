@@ -33,13 +33,13 @@ from owlapy.class_expression import (
 )
 from owlapy.owl_individual import OWLNamedIndividual
 
-from ..owl_data_ranges import OWLDataComplementOf, OWLDataIntersectionOf, OWLDataRange, OWLDataUnionOf
+from ..owl_data_ranges import OWLDataComplementOf, OWLDataIntersectionOf, OWLDataRange, OWLDataUnionOf, OWLPropertyRange
 from ..owl_datatype import OWLDatatype
 from ..owl_literal import OWLLiteral
 from ..owl_property import OWLDataProperty, OWLObjectInverseOf, OWLObjectProperty
 from ..vocab import OWLFacet
 from .nnf import get_top_level_dnf
-from .ordering import ConceptOperandSorter, _sort_by_ordered_owl_object, combine_nary_expressions
+from .ordering import ConceptOperandSorter, _sort_by_ordered_owl_object, _sort_key, combine_nary_expressions
 
 _O = TypeVar('_O')  #:
 
@@ -78,7 +78,9 @@ def factor_nary_expression(expr: Union[OWLObjectIntersectionOf, OWLObjectUnionOf
         return expr
 
     ce = cast(OWLNaryBooleanClassExpression, combine_nary_expressions(expr))
-    type_b_nary_expressions = {op for op in ce.operands() if isinstance(op, type_b)}
+    # The first pair with a common operand gets factorized, so the order of this list decides the result. It has to be a
+    # list (sorted by combine_nary_expressions): the order of a set would depend on PYTHONHASHSEED.
+    type_b_nary_expressions = [op for op in ce.operands() if isinstance(op, type_b)]
     non_type_b_nary_expressions = {op for op in ce.operands() if not isinstance(op, type_b)}
 
     ce_no_repetitions = type_a([*type_b_nary_expressions, *non_type_b_nary_expressions])
@@ -122,7 +124,7 @@ def factor_nary_expression(expr: Union[OWLObjectIntersectionOf, OWLObjectUnionOf
             # return the factorization or go through another cycle of factorization using the union of the
             # localized factorization with what's left from other operands.
             i_op = set(i.operands())
-            for j in copy(type_b_nary_expressions) - {i}:
+            for j in [op for op in type_b_nary_expressions if op is not i]:
                 j_op = set(j.operands())
                 common = i_op.intersection(j_op)
                 if len(common):
@@ -140,7 +142,7 @@ def factor_nary_expression(expr: Union[OWLObjectIntersectionOf, OWLObjectUnionOf
                     elif len(type_b_nary_expressions) == 2 and len(non_type_b_nary_expressions) > 0:
                         return combine_nary_expressions(type_a([localized_factorization,*non_type_b_nary_expressions]))
                     else:
-                        type_b_nary_expressions_without_i_j = copy(type_b_nary_expressions) - {i,j}
+                        type_b_nary_expressions_without_i_j = set(type_b_nary_expressions) - {i,j}
                         return factor_nary_expression(type_a({*type_b_nary_expressions_without_i_j,*non_type_b_nary_expressions, localized_factorization}))
     if len(type_b_nary_expressions):
         # if we reach this point we make a last check to see if there is any nary expression of type_b in ce and process
@@ -179,14 +181,8 @@ def _factor_negation_outof_oneofs(ce: Union[OWLObjectIntersectionOf, OWLObjectUn
             simplified_oofs = simplifier.simplify(OWLObjectIntersectionOf([nof.get_operand() for nof in neg_one_of]))
 
         if simplified_oofs == OWLNothing:
-            if len(others) + len(nary_exp) > 1:
-                return type(ce)([*others, *nary_exp])
-            elif len(others):
-                return others.pop()
-            elif len(nary_exp):
-                return nary_exp.pop()
-            else:
-                return OWLThing
+            # only possible in a union, which is ⊤ whatever the other operands are
+            return OWLThing
 
         if len(others) + len(nary_exp) >= 1:
             return type(ce)([OWLObjectComplementOf(simplified_oofs), *nary_exp, *others])
@@ -219,7 +215,9 @@ class CESimplifier:
     sorter = ConceptOperandSorter()
 
     def simplify(self, o: OWLClassExpression) -> OWLClassExpression:
-        return self._simplify(o, None)
+        result = self._simplify(o, None)
+        # sort the operands on every level: some steps above build expressions from sets
+        return combine_nary_expressions(result) if isinstance(result, OWLPropertyRange) else result
 
 
     def _merge_card_r_with_same_body(self, restriction, nary_ce = None):
@@ -383,11 +381,11 @@ class CESimplifier:
             c_operands = set(c.operands())
             intersection = nary_ce_operands.intersection(c_operands)
             if len(intersection) > 0:
-                # We just pop the first element because this union (c) that we are currently processing will be absorbed
+                # We just return the smallest element because this union (c) that we are currently processing will be absorbed
                 # or in simple terms, completely removed. The returned ce will not affect the nary_ce concept because
                 # it will be removed as a duplicate ce when the outer recursion cycle reaches the s = set(...) line.
                 # E.g A ⊔ (A ⊓ B) ==> s = {A, {A,(A ⊓ B)}.intersect{A,B}.pop()} ==> s = {A, A} = {A}
-                return intersection.pop()
+                return min(intersection, key=_sort_key)  # not .pop(), which depends on PYTHONHASHSEED
 
         # simplify each operand, put results in a set to remove duplicates
         s = set(map(self._simplify, set(c.operands()), repeat(c)))
@@ -397,16 +395,13 @@ class CESimplifier:
             return s.pop()
         if OWLNothing in s:
             s = s - {OWLNothing}
+            if len(s) == 1:
+                return s.pop()
 
         # Check if C and ¬C (C can be non-atomic) are both part of operands and apply the law of the excluded middle
         for el in copy(s):
             if isinstance(el, OWLObjectComplementOf) and el.get_operand() in s:
-                s = s - {el, el.get_operand()}
-                if len(s) == 0:
-                    return OWLThing
-                if len(s) == 1:
-                    return s.pop()
-                # return self._simplify(OWLObjectUnionOf(_sort_by_ordered_owl_object(s)))
+                return OWLThing  # whatever the other operands are
 
         ce_to_return = combine_nary_expressions(OWLObjectUnionOf(_sort_by_ordered_owl_object(s)))
         if isinstance(ce_to_return, OWLObjectUnionOf):
@@ -440,11 +435,11 @@ class CESimplifier:
             c_operands = set(c.operands())
             intersection = nary_ce_operands.intersection(c_operands)
             if len(intersection) > 0:
-                # We just pop the first element because this intersection (c) that we are currently processing will be
+                # We just return the smallest element because this intersection (c) that we are currently processing will be
                 # absorbed or in simple terms, completely removed. The returned ce will not affect the nary_ce concept
                 # because it will be removed as a duplicate ce when the outer recursion cycle reaches the s = set(...)
                 # line. E.g A ⊓ (A ⊔ B) ==> s = {A, {A,(A ⊓ B)}.intersect{A,B}.pop()} ==> s = {A, A} = {A}
-                return intersection.pop()
+                return min(intersection, key=_sort_key)  # not .pop(), which depends on PYTHONHASHSEED
 
         # simplify each operand, put results in a set to remove duplicates
         s = set(map(self._simplify, set(c.operands()), repeat(c)))
@@ -617,7 +612,7 @@ class CESimplifier:
                             s.discard(j)
                     elif i == OWLFacet.LENGTH and i_v == j_v:
                         s.discard(i)
-        return OWLDatatypeRestriction(n.get_datatype(), s)
+        return OWLDatatypeRestriction(n.get_datatype(), _sort_by_ordered_owl_object(s))
 
     @_simplify.register
     def _(self, n: OWLDatatypeRestriction, nary_ce=None) -> OWLDatatypeRestriction:
@@ -626,7 +621,7 @@ class CESimplifier:
         fr = n.get_facet_restrictions()
         if len(fr) == 1 and nary_ce is not None:
             fr = fr[0]
-            for ce in set(nary_ce.operands()) - {n}:
+            for ce in _sort_by_ordered_owl_object(set(nary_ce.operands()) - {n}):
                 if isinstance(ce, OWLDatatypeRestriction):
                     if n.get_datatype() == ce.get_datatype():
                         ce_fr = ce.get_facet_restrictions()
