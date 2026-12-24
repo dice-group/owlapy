@@ -194,6 +194,9 @@ class. In the above examples we have introduced 3 types of class expressions:
 Like we showed in this example, you can create all kinds of class expressions using the 
 OWL objects in [owlapy api](https://dice-group.github.io/owlapy/autoapi/owlapy/index.html).
 
+Class expressions can also be combined with `&` (intersection), `|` (union) and `~` (complement). For example,
+`hasChild_male & teacher` equals `teacher_that_hasChild_male`, and `teacher & ~hasChild_male` describes the teachers without a male child.
+
 </details>
 
 
