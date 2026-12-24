@@ -66,12 +66,13 @@ onto = SyncOntology("ontology.ttl")
 
 ### Load from URL
 
-```python
-# Load directly from web
-onto = SyncOntology("http://example.com/ontology.owl")
+Ontologies are loaded from local files only, so download a remote one first:
 
-# Load from GitHub
-onto = SyncOntology("https://raw.githubusercontent.com/user/repo/main/onto.owl")
+```python
+from urllib.request import urlretrieve
+
+path, _ = urlretrieve("http://example.com/ontology.owl", "ontology.owl")
+onto = SyncOntology(path)
 ```
 
 ### Load with Error Handling

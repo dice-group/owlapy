@@ -59,8 +59,8 @@ from owlapy.owl_ontology import SyncOntology
 # Load from file
 ontology = SyncOntology("path/to/ontology.owl")
 
-# Or from URL
-ontology = SyncOntology("http://example.com/ontology.owl")
+# Or create a new, empty one (ontologies can't be loaded from a URL: download the file first)
+ontology = SyncOntology("http://example.com/ontology", load=False)
 ```
 
 ### 2. Create a Reasoner

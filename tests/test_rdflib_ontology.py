@@ -143,7 +143,7 @@ def test_construction_without_load_creates_blank_ontology_with_given_iri(tmp_pat
 
 
 def test_construction_requires_existing_path(tmp_path):
-    with pytest.raises(AssertionError):
+    with pytest.raises(FileNotFoundError):
         RDFLibOntology(str(tmp_path / "does_not_exist.owl"), load=True)
 
 
