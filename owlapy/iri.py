@@ -14,6 +14,9 @@ from .owl_annotation import OWLAnnotationSubject, OWLAnnotationValue
 # allowed in an IRI, so a Windows path such as "C:\onto.owl" does not match.
 _ABSOLUTE_IRI: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:[^\\]+")
 
+# "owl:Thing" has the form of an absolute IRI, but is always a prefixed name that wasn't expanded.
+_STANDARD_PREFIXES: Final = {n.prefix: n.ns for n in (namespaces.OWL, namespaces.RDFS, namespaces.RDF, namespaces.XSD)}
+
 
 class _WeakCached(type):
     __slots__ = ()
@@ -97,6 +100,10 @@ class IRI(OWLAnnotationSubject, OWLAnnotationValue, metaclass=_meta_IRI):
             if "/" not in iri and not _ABSOLUTE_IRI.fullmatch(iri):
                 raise ValueError(f"A full IRI is needed, got {iri!r}. Prepend the namespace, "
                                  "e.g. 'http://example.com/father#male' instead of 'male'.")
+            prefix, _, local_name = iri.partition(":")
+            if prefix in _STANDARD_PREFIXES and "/" not in iri:
+                raise ValueError(f"{iri!r} is an abbreviated name, not a full IRI. "
+                                 f"Use {_STANDARD_PREFIXES[prefix] + local_name!r} instead.")
             if " " in iri:
                 raise ValueError(f"Input must not contain whitespace. Currently:{iri}.")
             index = 1 + max(iri.rfind("/"), iri.rfind(":"), iri.rfind("#"))

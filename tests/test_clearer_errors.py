@@ -159,3 +159,11 @@ def test_no_namespace_is_enough_for_full_iris(parse, parser_cls, expression, nam
     assert parser_cls(namespace).parse_expression(f"<{NS}male>") == OWLClass(NS + "male")
     with pytest.raises(Exception, match="namespace attribute of the parser has to be set"):
         parse(expression, namespace)
+
+
+@pytest.mark.parametrize("name, full", [("owl:Thing", "http://www.w3.org/2002/07/owl#Thing"),
+                                        ("xsd:integer", "http://www.w3.org/2001/XMLSchema#integer")])
+def test_unexpanded_standard_prefix(name, full):
+    with pytest.raises(ValueError, match="abbreviated name") as error:
+        IRI.create(name)
+    assert full in str(error.value)
