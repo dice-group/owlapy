@@ -91,6 +91,7 @@ def test_infer_axioms(mock_stop_jvm):
         expected_axioms = [
             axiom.__str__() for axiom in reasoner.infer_axioms(valid_inference_type)
         ]
+        assert expected_axioms  # a single string used to be iterated by character, giving [] (#338)
         assert set(response.json()["inferred_axioms"]) == set(expected_axioms)
         invalid_inference_type = "InvalidAxiomGenerator"
         response = client.post(

@@ -1,5 +1,6 @@
 """RDFLib-based OWL Reasoner - Pure Python implementation."""
 import logging
+import os
 import warnings
 from typing import Dict, FrozenSet, Iterable, Literal, Optional, Set, Union
 
@@ -64,7 +65,7 @@ class RDFLibReasoner(AbstractOWLReasoner):
 
     def __init__(
         self,
-        ontology: Union[AbstractOWLOntology, str],
+        ontology: Union[AbstractOWLOntology, str, os.PathLike],
         *,
         class_cache: bool = True,
         property_cache: bool = True,
@@ -79,7 +80,7 @@ class RDFLibReasoner(AbstractOWLReasoner):
 
         Args:
             ontology: The ontology to reason over (RDFLibOntology, SyncOntology, Ontology, or a
-                path to an OWL file). A path or an `RDFLibOntology` is ingested directly via
+                path to an OWL file, as str or os.PathLike). A path or an `RDFLibOntology` is ingested directly via
                 rdflib, without touching owlready2 or starting the JVM.
             class_cache: Whether to cache class-instance mappings for faster retrieval.
             property_cache: Whether to cache property assertions.
@@ -109,6 +110,8 @@ class RDFLibReasoner(AbstractOWLReasoner):
                 warnings.warn(f"RDFLibReasoner's {name} argument is deprecated, has never had an effect and "
                               "will be removed in owlapy 2.0. Use sub_properties=True to match sub-property "
                               "assertions in instances().", DeprecationWarning, stacklevel=2)
+        if isinstance(ontology, os.PathLike):
+            ontology = os.fspath(ontology)
         if isinstance(ontology, str):
             # Parse straight into rdflib -- no owlready2 objects, no JVM.
             ontology = RDFLibOntology(ontology)
@@ -157,7 +160,6 @@ class RDFLibReasoner(AbstractOWLReasoner):
                     self._ontology.save(tmp_path)
                     self._graph.parse(tmp_path, format='xml')
                 finally:
-                    import os
                     os.unlink(tmp_path)
             elif isinstance(self._ontology, Ontology):
                 import tempfile
@@ -167,7 +169,6 @@ class RDFLibReasoner(AbstractOWLReasoner):
                     self._ontology.save(tmp_path)
                     self._graph.parse(tmp_path, format='xml')
                 finally:
-                    import os
                     os.unlink(tmp_path)
             elif hasattr(self._ontology, 'get_iri'):
                 # Try loading from IRI/path
@@ -238,7 +239,11 @@ class RDFLibReasoner(AbstractOWLReasoner):
 
         Returns:
             Iterable of named individuals that are instances of ce.
+
+        Raises:
+            TypeError: If ce is not an OWLClassExpression (e.g. a string).
         """
+        _check_class_expression(ce)
         engine = self._engine if engine is None else engine
         _check_engine(engine)
         if direct:
@@ -1006,3 +1011,15 @@ class RDFLibReasoner(AbstractOWLReasoner):
 def _check_engine(engine) -> None:
     if engine not in _INSTANCES_ENGINES:
         raise ValueError(f"engine must be one of {_INSTANCES_ENGINES}, got {engine!r}")
+
+
+def _check_class_expression(ce) -> None:
+    """Raise a TypeError unless ce is an OWLClassExpression. Also used by SyncReasoner."""
+    if isinstance(ce, OWLClassExpression):
+        return
+    message = f"instances() expects an OWLClassExpression, got {type(ce).__name__}: {ce!r}."
+    if isinstance(ce, str):
+        message += (" Parse a string first with owlapy.dl_to_owl_expression(expression, namespace) or "
+                    "owlapy.manchester_to_owl_expression(expression, namespace), or wrap the full IRI of a "
+                    "named class in OWLClass(iri).")
+    raise TypeError(message)
