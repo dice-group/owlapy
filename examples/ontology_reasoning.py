@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from owlapy.class_expression import OWLObjectSomeValuesFrom, OWLObjectIntersectionOf, OWLClass
 from owlapy.iri import IRI
 from owlapy.owl_axiom import OWLSubClassOfAxiom, OWLObjectPropertyDomainAxiom, OWLEquivalentObjectPropertiesAxiom
@@ -7,7 +9,7 @@ from owlapy.owl_property import OWLDataProperty, OWLObjectProperty
 from owlapy.owl_reasoner import SyncReasoner
 from owlapy.static_funcs import stopJVM
 
-data_file = '../KGs/Test/test_ontology.owl'
+data_file = str(Path(__file__).resolve().parent.parent / "KGs/Test/test_ontology.owl")
 NS = 'http://www.semanticweb.org/stefan/ontologies/2023/1/untitled-ontology-11#'
 
 """

@@ -3,6 +3,8 @@
 Minimal example showing how to use SyncReasoner.get_contrastive_explanation()
 """
 
+from pathlib import Path
+
 from owlapy import manchester_to_owl_expression
 from owlapy.iri import IRI
 from owlapy.owl_individual import OWLNamedIndividual
@@ -18,7 +20,7 @@ def make_individual(name: str, base_iri: str) -> OWLNamedIndividual:
 
 def main():
     # --- Paths and config ---
-    ontology_path = "/home/tiwari/workspace_dice/datasource/family.owl"
+    ontology_path = str(Path(__file__).resolve().parent.parent / "KGs/Family/family-benchmark_rich_background.owl")
     base_iri = "http://www.benchmark.org/family#"
     reasoner_name = "HermiT" # ELK,HermiT
 

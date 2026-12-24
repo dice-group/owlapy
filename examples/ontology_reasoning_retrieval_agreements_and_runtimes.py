@@ -1,5 +1,6 @@
 """ A script to show that OWL Reasoners return the same retrieval results in different runtimes """
 import time
+from pathlib import Path
 
 from owlapy.class_expression import (OWLClass, OWLObjectSomeValuesFrom, OWLObjectAllValuesFrom,
                                      OWLObjectIntersectionOf, OWLObjectUnionOf)
@@ -79,7 +80,7 @@ def plot_similarity_btw_reasoners(results):
     plt.ylabel('Reasoner')
     plt.show()
 
-ontology_path = "../KGs/Family/father.owl"
+ontology_path = str(Path(__file__).resolve().parent.parent / "KGs/Family/father.owl")
 
 owl_reasoners = dict()
 owl_reasoners["HermiT"] = SyncReasoner(ontology=ontology_path, reasoner="HermiT")

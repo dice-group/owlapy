@@ -399,7 +399,7 @@ from owlapy import manchester_to_owl_expression
 individual = OWLNamedIndividual("http://www.benchmark.org/family#F1F2")
 manchester_expr_str = "hasChild some Female"
 
-ontology = SyncOntology("../KGs/Family/family-benchmark_rich_background.owl")
+ontology = SyncOntology("KGs/Family/family-benchmark_rich_background.owl")
 reasoner = SyncReasoner(ontology, reasoner="Pellet")
 target_class = manchester_to_owl_expression(manchester_expr_str, "http://www.benchmark.org/family#")
 axiom = OWLClassAssertionAxiom(individual, target_class)
@@ -421,7 +421,7 @@ from owlapy.owl_ontology import SyncOntology
 from owlapy.owl_reasoner import SyncReasoner
 
 # --- Load ontology and reasoner ---
-ontology = SyncOntology("../KGs/Family/family.owl")
+ontology = SyncOntology("KGs/Family/family-benchmark_rich_background.owl")
 reasoner = SyncReasoner(ontology, reasoner="HermiT")
 
 # --- Define class expression ---

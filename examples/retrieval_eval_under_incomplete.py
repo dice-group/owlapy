@@ -9,6 +9,7 @@
    To run the script: python examples/retrieval_eval_under_incomplete.py"""
 
 from argparse import ArgumentParser
+from pathlib import Path
 # Replace ontolearn dependencies with owlapy components
 from owlapy.owl_reasoner_rdflib import RDFLibReasoner
 from owlapy.owl_ontology import RDFLibOntology
@@ -110,9 +111,9 @@ def execute(args):
         data = []
 
         if args.sample == "Yes":
-            subprocess.run(['python', 'examples/retrieval_eval.py', "--path_kg", path, "--ratio_sample_nc","0.1", "--ratio_sample_object_prop", "0.2", "--path_report", path_report])
+            subprocess.run(['python', str(Path(__file__).with_name('retrieval_eval.py')), "--path_kg", path, "--ratio_sample_nc","0.1", "--ratio_sample_object_prop", "0.2", "--path_report", path_report])
         else:
-            subprocess.run(['python', 'examples/retrieval_eval.py', "--path_kg", path, "--path_report", path_report])
+            subprocess.run(['python', str(Path(__file__).with_name('retrieval_eval.py')), "--path_kg", path, "--path_report", path_report])
         
 
         df = pd.read_csv(f"{directory}/ALCQHI_Retrieval_Results.csv")
@@ -230,7 +231,7 @@ def execute(args):
 
 def get_default_arguments():
     parser = ArgumentParser()
-    parser.add_argument("--path_kg", type=str, default="KGs/Family/family-benchmark_rich_background.owl")
+    parser.add_argument("--path_kg", type=str, default=(Path(__file__).resolve().parent.parent / "KGs/Family/family-benchmark_rich_background.owl").as_posix())
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--ratio_sample_nc", type=float, default=None, help="To sample OWL Classes.")
     parser.add_argument("--ratio_sample_object_prop", type=float, default=None, help="To sample OWL Object Properties.")

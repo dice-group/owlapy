@@ -1,13 +1,14 @@
+from pathlib import Path
+
 from owlapy.class_expression import OWLClass
 from owlapy.owl_axiom import OWLDeclarationAxiom, OWLClassAssertionAxiom
 from owlapy.owl_individual import OWLNamedIndividual
 from owlapy.owl_ontology import RDFLibOntology
 from owlapy.iri import IRI
-from owlapy.static_funcs import download_external_files
-# (1) Download the datasets if KGs does not exist.
-download_external_files("https://files.dice-research.org/projects/Ontolearn/KGs.zip")
+# (1) Locate the father ontology (see the README for how to download KGs).
+ontology_path = str(Path(__file__).resolve().parent.parent / "KGs/Family/father.owl")
 # (2) Load the father ontology (pure Python, no JVM; use SyncOntology for OWL API features).
-onto = RDFLibOntology('../KGs/Family/father.owl')
+onto = RDFLibOntology(ontology_path)
 # (3) Iterate over defined OWL classes, object properties.
 print("OWL Classes:")
 for c in onto.classes_in_signature():

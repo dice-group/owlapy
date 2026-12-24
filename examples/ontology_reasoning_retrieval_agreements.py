@@ -1,8 +1,10 @@
+from pathlib import Path
+
 from owlapy.owl_reasoner import SyncReasoner
 from owlapy.owl_ontology import RDFLibOntology
 from owlapy.class_expression import OWLClassExpression
 from typing import Dict
-ontology_path = "../KGs/Family/family-benchmark_rich_background.owl"
+ontology_path = str(Path(__file__).resolve().parent.parent / "KGs/Family/family-benchmark_rich_background.owl")
 # () Load ontology
 onto = RDFLibOntology(ontology_path)
 
