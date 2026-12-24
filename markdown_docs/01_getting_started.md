@@ -51,10 +51,14 @@ pip install 'dspy>=3.0.3,<4.0.0'
 
 ## Quick Start
 
+The common classes can be imported directly from `owlapy`: entities, class expression constructors,
+axioms, `RDFLibOntology`, `SyncOntology`, `RDFLibReasoner` and `SyncReasoner`. Everything else, such as
+datatypes and data ranges, is imported from its own module (e.g. `owlapy.owl_literal`).
+
 ### 1. Load an Ontology
 
 ```python
-from owlapy.owl_ontology import SyncOntology
+from owlapy import SyncOntology
 
 # Load from file
 ontology = SyncOntology("path/to/ontology.owl")
@@ -66,7 +70,7 @@ ontology = SyncOntology("http://example.com/ontology", load=False)
 ### 2. Create a Reasoner
 
 ```python
-from owlapy.owl_reasoner_rdflib import RDFLibReasoner
+from owlapy import RDFLibReasoner
 
 # Pure Python reasoner (recommended for most use cases)
 reasoner = RDFLibReasoner(ontology)
@@ -75,7 +79,7 @@ reasoner = RDFLibReasoner(ontology)
 ### 3. Query Instances
 
 ```python
-from owlapy.class_expression import OWLClass
+from owlapy import OWLClass
 
 # Define a class
 person_class = OWLClass("http://example.com/onto#Person")
@@ -91,12 +95,7 @@ for person in persons:
 ### 4. Build Class Expressions
 
 ```python
-from owlapy.class_expression import (
-    OWLClass,
-    OWLObjectSomeValuesFrom,
-    OWLObjectIntersectionOf
-)
-from owlapy.owl_property import OWLObjectProperty
+from owlapy import OWLClass, OWLObjectIntersectionOf, OWLObjectProperty, OWLObjectSomeValuesFrom
 
 # Create complex class expression:
 # Parent ⊓ (∃ hasChild.Male)
@@ -133,16 +132,15 @@ print(f"Manchester: {manchester}")
 ## Complete Example: Family Ontology
 
 ```python
-from owlapy.owl_ontology import SyncOntology
-from owlapy.owl_reasoner_rdflib import RDFLibReasoner
-from owlapy.class_expression import (
+from owlapy import (
     OWLClass,
-    OWLObjectSomeValuesFrom,
     OWLObjectIntersectionOf,
-    OWLObjectUnionOf
+    OWLObjectProperty,
+    OWLObjectSomeValuesFrom,
+    RDFLibReasoner,
+    SyncOntology,
+    owl_expression_to_dl,
 )
-from owlapy.owl_property import OWLObjectProperty
-from owlapy import owl_expression_to_dl
 
 # 1. Load ontology
 onto = SyncOntology("family.owl")

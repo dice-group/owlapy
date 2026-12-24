@@ -159,12 +159,9 @@ for axiom in onto.get_abox_axioms():
 <details><summary> Click me! </summary>
 
 ```python
-from owlapy.class_expression import OWLClass, OWLObjectIntersectionOf, OWLObjectSomeValuesFrom
-from owlapy.owl_property import OWLObjectProperty
-from owlapy import owl_expression_to_sparql, owl_expression_to_dl
-from owlapy.owl_axiom import OWLDeclarationAxiom, OWLClassAssertionAxiom
-from owlapy.owl_individual import OWLNamedIndividual
-from owlapy.owl_ontology import RDFLibOntology
+from owlapy import (OWLClass, OWLClassAssertionAxiom, OWLDeclarationAxiom, OWLNamedIndividual, OWLObjectIntersectionOf,
+                    OWLObjectProperty, OWLObjectSomeValuesFrom, RDFLibOntology, owl_expression_to_dl, owl_expression_to_sparql)
+
 # Using owl classes to create a complex class expression
 male = OWLClass("http://example.com/society#male")
 hasChild = OWLObjectProperty("http://example.com/society#hasChild")
